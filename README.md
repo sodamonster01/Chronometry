@@ -16,7 +16,12 @@ Zero external libraries, zero `COMBAT_LOG_EVENT_UNFILTERED`, and 100% standalone
 2. Enable **Cadence** at Character Select.
 3. Click **`CAD`** on the minimap ring or run `/cad` (`/cad help` for all commands).
 
+## Support
+All features are 100% free and open source with no paywalls or in-game nags. If **Cadence** smooths out your leveling routes and travel planning and you'd like to support ongoing development of the Forever suite:
+
+- **Patreon:** https://www.patreon.com/Vaehl
+
 ## Credits & Authors
 **Authors:** **Vaehl & Vane (Gemini)**
 
-Designed, directed, and field-tested by **Vaehl**, and co-authored in collaboration with **Vane** (Google Gemini / Antigravity). Part of the zero-library Forever suite alongside **Azeroth Meteorology** and **Vigilance**.
+Designed, directed, and field-tested by **Vaehl**, and co-authored in collaboration with **Vane** (Google Gemini / Antigravity). Part of the zero-library Forever suite alongside [Azeroth Meteorology](https://github.com/sodamonster01/BetaSoul) and [Vigilance](https://github.com/sodamonster01/Vigilance).
