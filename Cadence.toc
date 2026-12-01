@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Cadence
+## Notes: Classic wayfinding, Direct vs. Hearth route planner, self-calibrating Flight Path & Boat timers, level-aware Zone/Dungeon Compass, XP/hr & AzMet-linked Gold/hr sessions, Active/Transit/Town tempo meter, and Leveling Chronicle for WoW: Forever.
+## Author: Vaehl & Vane (Gemini)
+## Version: 0.1.0
+## SavedVariables: CadenceDB
+## OptionalDeps: AzerothMeteorology, Vigilance
+
+Core.lua
+TravelData.lua
+Tracker.lua
+UI.lua

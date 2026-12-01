@@ -1,0 +1,1316 @@
+local _, CD = ...
+
+CD.UI = {}
+local UI = CD.UI
+local Core = CD.Core
+local Travel = CD.Travel
+local Tracker = CD.Tracker
+
+local COLORS = {
+    bg      = { 0.043, 0.063, 0.090, 0.96 },
+    panel   = { 0.075, 0.106, 0.149, 0.96 },
+    panelHi = { 0.105, 0.155, 0.215, 0.98 },
+    border  = { 0.130, 0.195, 0.275, 1.00 },
+    emerald = { 0.200, 0.850, 0.560, 1.00 },
+    cyan    = { 0.220, 0.741, 0.973, 1.00 },
+    amber   = { 0.961, 0.620, 0.043, 1.00 },
+    gold    = { 1.000, 0.840, 0.000, 1.00 },
+    crimson = { 0.960, 0.360, 0.360, 1.00 },
+    text    = { 0.890, 0.920, 0.960, 1.00 },
+    muted   = { 0.540, 0.620, 0.720, 1.00 },
+}
+
+local BACKDROP_SOLID = {
+    bgFile = "Interface\\Buttons\\WHITE8X8",
+    edgeFile = "Interface\\Buttons\\WHITE8X8",
+    edgeSize = 1,
+}
+
+local function styleBox(f, bg, border)
+    if not f or not f.SetBackdrop then return end
+    if not f._cdBackdropSet then
+        f:SetBackdrop(BACKDROP_SOLID)
+        f._cdBackdropSet = true
+    end
+    bg = bg or COLORS.bg
+    border = border or COLORS.border
+    local br, bgc, bb, ba = bg[1], bg[2], bg[3], bg[4] or 0.96
+    local er, eg, eb, ea = border[1], border[2], border[3], border[4] or 1
+    if f._cdBgR ~= br or f._cdBgG ~= bgc or f._cdBgB ~= bb or f._cdBgA ~= ba then
+        f:SetBackdropColor(br, bgc, bb, ba)
+        f._cdBgR, f._cdBgG, f._cdBgB, f._cdBgA = br, bgc, bb, ba
+    end
+    if f._cdEdR ~= er or f._cdEdG ~= eg or f._cdEdB ~= eb or f._cdEdA ~= ea then
+        f:SetBackdropBorderColor(er, eg, eb, ea)
+        f._cdEdR, f._cdEdG, f._cdEdB, f._cdEdA = er, eg, eb, ea
+    end
+end
+
+local function onBtnEnter(self)
+    self:SetBackdropBorderColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 0.95)
+end
+
+local function onBtnLeave(self)
+    local bc = self._active and COLORS.emerald or COLORS.border
+    self:SetBackdropBorderColor(bc[1], bc[2], bc[3], 1)
+end
+
+local function makeButton(parent, label, w, h, onClick)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(w, h)
+    styleBox(b, COLORS.panel, COLORS.border)
+    local fs = b:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fs:SetPoint("CENTER", 0, 0)
+    fs:SetFont(STANDARD_TEXT_FONT, 9, "")
+    fs:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
+    fs:SetText(label)
+    b._label = fs
+    b._active = false
+    function b:SetActive(active)
+        self._active = active and true or false
+        if self._active then
+            styleBox(self, COLORS.panelHi, COLORS.emerald)
+            self._label:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+        else
+            styleBox(self, COLORS.panel, COLORS.border)
+            self._label:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
+        end
+    end
+    b:SetScript("OnEnter", onBtnEnter)
+    b:SetScript("OnLeave", onBtnLeave)
+    if onClick then b:SetScript("OnClick", onClick) end
+    return b
+end
+
+local function hideTooltip()
+    GameTooltip:Hide()
+end
+
+-- =========================================================================
+-- 1. MINIMAP RING BUTTON ("CAD" UNDERNEATH "VIG" & "AM")
+-- =========================================================================
+local minimapBtn = nil
+
+local function positionMinimapBtn(btn, angleDeg)
+    if not btn or not Minimap then return end
+    local rad = math.rad(angleDeg or 173)
+    local r = ((Minimap:GetWidth() or 140) * 0.5) + 6
+    local x = math.cos(rad) * r
+    local y = math.sin(rad) * r
+    btn:ClearAllPoints()
+    btn:SetPoint("CENTER", Minimap, "CENTER", x, y)
+end
+
+local function ensureMinimapButton()
+    if not Minimap then return end
+    if not minimapBtn then
+        local b = CreateFrame("Button", "CadenceMinimapBtn", Minimap, "BackdropTemplate")
+        b:SetSize(28, 28)
+        b:SetFrameStrata("MEDIUM")
+        b:SetFrameLevel(8)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b:RegisterForDrag("LeftButton")
+        styleBox(b, { 0.04, 0.09, 0.08, 0.96 }, COLORS.emerald)
+
+        local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        lbl:SetPoint("CENTER", 0, 0)
+        lbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+        lbl:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+        lbl:SetText("CAD")
+        b._label = lbl
+
+        b:SetScript("OnClick", function(_, button)
+            if IsShiftKeyDown and IsShiftKeyDown() then
+                UI.ToggleWidget()
+            elseif button == "RightButton" then
+                if Tracker.IsSessionActive() then
+                    Tracker.StopSession()
+                else
+                    Tracker.StartSession()
+                end
+            else
+                UI.Toggle()
+            end
+        end)
+
+        b:SetScript("OnDragStart", function(self)
+            self._dragging = true
+            self:SetScript("OnUpdate", function()
+                local mx, my = Minimap:GetCenter()
+                local cx, cy = GetCursorPosition()
+                local scale = Minimap:GetEffectiveScale() or 1
+                cx, cy = cx / scale, cy / scale
+                local deg = math.deg(math.atan2(cy - my, cx - mx))
+                if CD.settings then CD.settings.minimapAngle = deg end
+                positionMinimapBtn(self, deg)
+            end)
+        end)
+        b:SetScript("OnDragStop", function(self)
+            self._dragging = false
+            self:SetScript("OnUpdate", nil)
+        end)
+
+        b:SetScript("OnEnter", function(self)
+            self:SetBackdropBorderColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+            local st = Tracker.GetLiveStats()
+            local hCD, hReady = Core.GetHearthstoneCooldown()
+            local curZone = Core.GetCurrentZone()
+            local zr = CD.db and CD.db.zoneTime and CD.db.zoneTime[curZone]
+            GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+            GameTooltip:AddLine("Cadence  |cff64748bv" .. CD.VERSION .. "|r", 0.20, 0.85, 0.56)
+            GameTooltip:AddDoubleLine("Live Pace:",
+                string.format("%s XP/hr · %s/hr", Core.FormatXP(st.xpHr), Core.FormatGold(st.gph, true)),
+                0.85, 0.90, 0.95, 0.20, 0.85, 0.56)
+            if st.dingSec then
+                GameTooltip:AddDoubleLine("Ding ETA:",
+                    Core.FormatDuration(st.dingSec) .. (st.killsToDing and (" (~" .. st.killsToDing .. " kills)") or ""),
+                    0.85, 0.90, 0.95, 0.22, 0.74, 0.97)
+            end
+            GameTooltip:AddDoubleLine("Tempo:",
+                string.format("%d%% Active · %d%% Transit · %d%% Town", st.activePct, st.transitPct, st.townPct),
+                0.85, 0.90, 0.95, 0.96, 0.62, 0.04)
+            GameTooltip:AddDoubleLine("Hearth (" .. Core.GetBindLocationName() .. "):",
+                hReady and "READY" or ("CD " .. Core.FormatDuration(hCD, true)),
+                0.85, 0.90, 0.95, hReady and 0.20 or 0.96, hReady and 0.85 or 0.62, hReady and 0.56 or 0.04)
+            if zr and (zr.total or 0) > 0 then
+                GameTooltip:AddDoubleLine("Time in " .. curZone .. ":", Core.FormatDuration(zr.total),
+                    0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Left-Click: Toggle Cadence Dashboard (/cad)", 0.85, 0.90, 0.95)
+            GameTooltip:AddLine("Shift-Click: Toggle Compact XP/hr + G/hr Widget", 0.85, 0.90, 0.95)
+            GameTooltip:AddLine("Right-Click: " .. (Tracker.IsSessionActive() and "Stop & Save Session" or "Start Efficiency Session"), 0.85, 0.90, 0.95)
+            GameTooltip:AddLine("Drag: Move along minimap ring", 0.58, 0.64, 0.72)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function(self)
+            self:SetBackdropBorderColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            GameTooltip:Hide()
+        end)
+        minimapBtn = b
+    end
+    positionMinimapBtn(minimapBtn, (CD.settings and CD.settings.minimapAngle) or 173)
+    local show = (not CD.settings) or (CD.settings.showMinimap ~= false)
+    minimapBtn:SetShown(show)
+end
+
+-- =========================================================================
+-- 2. SLIM LIVE FLIGHT PATH PROGRESS BAR (Auto-Shows Only While Flying)
+-- =========================================================================
+local flightBar = nil
+
+local function buildFlightBar()
+    if flightBar then return flightBar end
+    local f = CreateFrame("Frame", "CadenceFlightBar", UIParent, "BackdropTemplate")
+    f:SetSize(288, 30)
+    local pos = (CD.settings and CD.settings.flightBarPos) or { point = "TOP", x = 0, y = -72 }
+    f:SetPoint(pos.point or "TOP", UIParent, pos.point or "TOP", pos.x or 0, pos.y or -72)
+    f:SetFrameStrata("HIGH")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", function(self)
+        if IsShiftKeyDown() then self._dragging = true; self:StartMoving() end
+    end)
+    f:SetScript("OnDragStop", function(self)
+        if self._dragging then
+            self._dragging = false
+            self:StopMovingOrSizing()
+            local pt, _, _, x, y = self:GetPoint()
+            if CD.settings then
+                CD.settings.flightBarPos = { point = pt, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+            end
+        end
+    end)
+    styleBox(f, COLORS.bg, COLORS.emerald)
+
+    local fill = f:CreateTexture(nil, "ARTWORK")
+    fill:SetPoint("TOPLEFT", 1, -1)
+    fill:SetPoint("BOTTOMLEFT", 1, 1)
+    fill:SetColorTexture(0.20, 0.85, 0.56, 0.24)
+    fill:SetWidth(1)
+    f._fill = fill
+
+    local left = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    left:SetPoint("LEFT", 8, 0)
+    left:SetPoint("RIGHT", -92, 0)
+    left:SetJustifyH("LEFT")
+    left:SetWordWrap(false)
+    left:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    f._left = left
+
+    local right = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    right:SetPoint("RIGHT", -8, 0)
+    right:SetJustifyH("RIGHT")
+    right:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    f._right = right
+
+    f:Hide()
+    flightBar = f
+    return f
+end
+
+local function updateFlightBar(fl)
+    if (not CD.settings) or (CD.settings.showFlightBar == false) then
+        if flightBar then flightBar:Hide() end
+        return
+    end
+    if not fl then
+        if flightBar then flightBar:Hide() end
+        return
+    end
+    local f = buildFlightBar()
+    local tag = fl.calibrated and "|cff34d399CAL|r" or "|cfff59e0bEST|r"
+    f._left:SetText(string.format("%s |cff64748b->|r |cffffffff%s|r", fl.origin or "Origin", fl.dest or "Dest"))
+    if fl.remaining ~= nil and fl.pct ~= nil then
+        f._fill:SetWidth(math.max(1, math.floor((f:GetWidth() - 2) * fl.pct)))
+        f._right:SetText(string.format("|cff34d399%s|r |cff94a3b8(%s)|r", Core.FormatDuration(fl.remaining, true), tag))
+    else
+        f._fill:SetWidth(1)
+        f._right:SetText(string.format("|cff38bdf8%s|r |cff94a3b8(learning)|r", Core.FormatDuration(fl.elapsed, true)))
+    end
+    f:Show()
+end
+
+-- =========================================================================
+-- 2B. COMPACT WIDGET MODE (XP/hr + Gold/hr Pill — Shift-Drag to Move)
+-- =========================================================================
+local mainFrame = nil
+local widgetFrame = nil
+
+local function buildWidgetFrame()
+    if widgetFrame then return widgetFrame end
+    local w = CreateFrame("Button", "CadenceWidgetFrame", UIParent, "BackdropTemplate")
+    w:SetSize(214, 26)
+    local pos = (CD.settings and CD.settings.widgetPos) or { point = "TOP", x = 0, y = -36 }
+    w:SetPoint(pos.point or "TOP", UIParent, pos.point or "TOP", pos.x or 0, pos.y or -36)
+    w:SetFrameStrata("MEDIUM")
+    w:SetClampedToScreen(true)
+    w:EnableMouse(true)
+    w:SetMovable(true)
+    w:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    w:RegisterForDrag("LeftButton")
+    styleBox(w, COLORS.bg, COLORS.border)
+
+    local txt = w:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    txt:SetPoint("CENTER", 0, 0)
+    txt:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    w._txt = txt
+
+    w:SetScript("OnDragStart", function(self)
+        if IsShiftKeyDown() then
+            self._dragging = true
+            self:StartMoving()
+        end
+    end)
+    w:SetScript("OnDragStop", function(self)
+        if self._dragging then
+            self._dragging = false
+            self:StopMovingOrSizing()
+            local pt, _, _, x, y = self:GetPoint()
+            if CD.settings then
+                CD.settings.widgetPos = { point = pt, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+            end
+        end
+    end)
+    w:SetScript("OnClick", function(self, button)
+        if self._dragging then return end
+        if button == "RightButton" then
+            if Tracker.IsSessionActive() then
+                Tracker.StopSession()
+            else
+                Tracker.StartSession()
+            end
+        else
+            UI.Toggle()
+        end
+    end)
+    w:SetScript("OnEnter", function(self)
+        self:SetBackdropBorderColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+        local st = Tracker.GetLiveStats()
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Cadence Widget  |cff64748b(" .. (st.isExplicit and "LIVE SESSION" or "AUTO PACE") .. ")|r", 0.20, 0.85, 0.56)
+        GameTooltip:AddDoubleLine("Zone:", st.zone .. " (" .. Core.FormatDuration(st.dur, true) .. ")", 0.75, 0.82, 0.90, 1, 1, 1)
+        GameTooltip:AddDoubleLine("XP / Hour:", Core.FormatXP(st.xpHr) .. "/hr (" .. Core.FormatXP(st.xp) .. " total)", 0.75, 0.82, 0.90, 0.22, 0.74, 0.97)
+        GameTooltip:AddDoubleLine("Projected Gold / Hr:", Core.FormatGold(st.gph, true) .. "/hr (" .. Core.FormatGold(st.lootCopper, true) .. " looted)", 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
+        if st.dingSec then
+            GameTooltip:AddDoubleLine("Ding ETA:", Core.FormatDuration(st.dingSec) .. (st.killsToDing and (" (~" .. st.killsToDing .. " kills)") or ""), 0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+        end
+        GameTooltip:AddDoubleLine("Tempo:", string.format("%d%% Active · %d%% Transit · %d%% Town", st.activePct, st.transitPct, st.townPct), 0.75, 0.82, 0.90, 0.96, 0.62, 0.04)
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Left-Click: Open Cadence · Right-Click: Start/Stop Session", 0.58, 0.64, 0.72)
+        GameTooltip:AddLine("Shift-Drag: Move widget · /cad widget to hide", 0.58, 0.64, 0.72)
+        GameTooltip:Show()
+    end)
+    w:SetScript("OnLeave", function(self)
+        local bc = Tracker.IsSessionActive() and COLORS.emerald or COLORS.border
+        self:SetBackdropBorderColor(bc[1], bc[2], bc[3], 1)
+        GameTooltip:Hide()
+    end)
+
+    w:Hide()
+    widgetFrame = w
+    return w
+end
+
+local function refreshWidget()
+    if not CD.settings or not CD.settings.showWidget then
+        if widgetFrame then widgetFrame:Hide() end
+        return
+    end
+    local w = buildWidgetFrame()
+    local st = Tracker.GetLiveStats()
+    local bc = st.isExplicit and COLORS.emerald or COLORS.border
+    styleBox(w, COLORS.bg, bc)
+    local dot = st.isExplicit and "|cff34d399*|r " or ""
+    w._txt:SetText(string.format("%s|cff38bdf8%s XP/h|r  |cff64748b·|r  |cffffd700%s/h|r",
+        dot, Core.FormatXP(st.xpHr), Core.FormatGold(st.gph, true)))
+    local tw = (w._txt.GetStringWidth and w._txt:GetStringWidth()) or 170
+    w:SetWidth(math.max(168, math.floor(tw + 24)))
+    w:Show()
+end
+
+function UI.ToggleWidget()
+    if not CD.settings then return end
+    CD.settings.showWidget = not CD.settings.showWidget
+    refreshWidget()
+    if mainFrame and mainFrame:IsShown() then UI.Refresh() end
+    print("|cff34d399[Cadence]|r Compact Widget Mode: " .. (CD.settings.showWidget and "ON (Shift-Drag to move)" or "OFF"))
+end
+
+-- =========================================================================
+-- 3. MAIN CADENCE DASHBOARD (4 TABS: COMPASS | SESSIONS | ROUTES | CHRONICLE)
+-- =========================================================================
+local activeTab = "COMPASS"    -- COMPASS | SESSIONS | ROUTES | CHRONICLE
+local compassMode = "ZONES"    -- ZONES | DUNGEONS
+local compassInRangeOnly = true
+
+-- Shared zero-closure row handlers
+local function onCompassRowEnter(self)
+    local d = self._rowData
+    if not d then return end
+    local r = d.route
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(string.format("%s  (%d-%d · %s)", d.name, d.minLvl, d.maxLvl, d.tier), d.color[1], d.color[2], d.color[3])
+    if d.isDungeon and d.zone then
+        GameTooltip:AddLine("Located in " .. d.zone .. " (" .. d.cont .. ")", 0.58, 0.64, 0.72)
+    end
+    if r then
+        GameTooltip:AddLine(" ")
+        if r.inTargetZone and not d.isDungeon then
+            GameTooltip:AddDoubleLine("From Here:", "You are already here!", 0.85, 0.90, 0.95, 0.20, 0.85, 0.56)
+        elseif r.directSec then
+            GameTooltip:AddDoubleLine("Direct from " .. r.curZone .. ":", Core.FormatDuration(r.directSec), 0.85, 0.90, 0.95, 0.22, 0.74, 0.97)
+            for _, st in ipairs(r.directPath.steps) do
+                GameTooltip:AddDoubleLine("  " .. st.fromName .. " -> " .. st.toName,
+                    st.kind .. " · " .. Core.FormatDuration(st.sec, true) .. (st.cal and " (cal)" or ""),
+                    0.70, 0.78, 0.86, 0.60, 0.68, 0.78)
+            end
+        end
+        if r.hearthSec then
+            local hTag = r.hearthReady and "READY" or ("CD " .. Core.FormatDuration(r.hearthCD, true))
+            local hr, hg, hb = r.recommendHearth and 0.20 or 0.96, r.recommendHearth and 0.85 or 0.62, r.recommendHearth and 0.56 or 0.04
+            GameTooltip:AddDoubleLine("Via Hearth (" .. r.bindName .. " · " .. hTag .. "):", Core.FormatDuration(r.hearthSec), 0.85, 0.90, 0.95, hr, hg, hb)
+            for _, st in ipairs(r.hearthPath.steps) do
+                GameTooltip:AddDoubleLine("  " .. st.fromName .. " -> " .. st.toName,
+                    st.kind .. " · " .. Core.FormatDuration(st.sec, true),
+                    0.70, 0.78, 0.86, 0.60, 0.68, 0.78)
+            end
+            if r.savesSec >= 25 then
+                GameTooltip:AddLine("Chronometric Edge: Hearth saves " .. Core.FormatDuration(r.savesSec) .. "!", 0.20, 0.85, 0.56)
+            end
+        end
+    end
+    GameTooltip:AddLine(" ")
+    if d.zoneTime and d.zoneTime > 0 then
+        GameTooltip:AddDoubleLine("Total Time Spent Here:", Core.FormatDuration(d.zoneTime), 0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+    end
+    if d.zoneXPHr then
+        GameTooltip:AddDoubleLine("Your Empirical XP/hr:", Core.FormatXP(d.zoneXPHr) .. "/hr", 0.75, 0.82, 0.90, 0.22, 0.74, 0.97)
+    end
+    if d.paybackMin then
+        GameTooltip:AddDoubleLine("Commute Payback vs. Here:", "~" .. tostring(d.paybackMin) .. " min of grinding", 0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+    end
+    if d.azIntel then
+        if d.azIntel.avgGPH then
+            GameTooltip:AddDoubleLine("AzMet Farm G/hr (" .. d.azIntel.sessions .. " runs):", Core.FormatGold(d.azIntel.avgGPH, true) .. "/hr", 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
+        end
+        if d.azIntel.topMobName and d.azIntel.topMobEV > 0 then
+            GameTooltip:AddDoubleLine("AzMet Top Mob EV:", d.azIntel.topMobName .. " (" .. Core.FormatGold(d.azIntel.topMobEV, true) .. "/kill)", 0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+        end
+    end
+    if d.vigTraffic then
+        local tr = d.vigTraffic.curHourRate or d.vigTraffic.ratePerHr
+        local vr, vg, vb = (tr >= 4) and 0.96 or ((tr >= 1) and 0.96 or 0.20),
+            (tr >= 4) and 0.36 or ((tr >= 1) and 0.62 or 0.85),
+            (tr >= 4) and 0.36 or ((tr >= 1) and 0.04 or 0.56)
+        GameTooltip:AddDoubleLine("Vigilance Enemy Traffic:", string.format("%.1f foes/hr (%dm observed)", tr, d.vigTraffic.totalMins or 0), 0.75, 0.82, 0.90, vr, vg, vb)
+    end
+    GameTooltip:Show()
+end
+
+local function onSessionRowEnter(self)
+    local s = self._sessData
+    if not s then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(tostring(s.zone or "Session") .. "  (L" .. tostring(s.level or "?") .. ")", 0.20, 0.85, 0.56)
+    GameTooltip:AddDoubleLine("Duration:", Core.FormatDuration(s.dur), 0.75, 0.82, 0.90, 1, 1, 1)
+    GameTooltip:AddDoubleLine("XP Gained / Rate:", string.format("%s (%s/hr)", Core.FormatXP(s.xp), Core.FormatXP(s.xpHr)), 0.75, 0.82, 0.90, 0.22, 0.74, 0.97)
+    GameTooltip:AddDoubleLine("Projected Gold / Rate:", string.format("%s (%s/hr)", Core.FormatGold(s.lootCopper), Core.FormatGold(s.gph, true)), 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
+    GameTooltip:AddDoubleLine("Kills:", tostring(s.kills or 0), 0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+    GameTooltip:AddDoubleLine("Tempo Split:", string.format("%d%% Active · %d%% Transit · %d%% Town", s.activePct or 0, s.transitPct or 0, s.townPct or 0), 0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+    GameTooltip:AddDoubleLine("Character:", tostring(s.char or "Player") .. " · " .. Core.FormatAgo(s.t), 0.58, 0.64, 0.72, 0.75, 0.82, 0.90)
+    GameTooltip:Show()
+end
+
+local function onSessionDelClick(self)
+    if CD.db and type(CD.db.sessions) == "table" and self._delIdx then
+        table.remove(CD.db.sessions, self._delIdx)
+        UI.Refresh()
+    end
+end
+
+local function onFlightDelClick(self)
+    if CD.db and type(CD.db.flightTimes) == "table" and self._delKey then
+        CD.db.flightTimes[self._delKey] = nil
+        UI.Refresh()
+    end
+end
+
+local function onBoatMarkClick(self)
+    if self._routeID then
+        Tracker.MarkBoatDocked(self._routeID)
+        UI.Refresh()
+    end
+end
+
+local function onChronDelClick(self)
+    if CD.db and type(CD.db.chronicle) == "table" and self._delIdx then
+        table.remove(CD.db.chronicle, self._delIdx)
+        UI.Refresh()
+    end
+end
+
+local function makeKPICard(parent, title, accent)
+    local c = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    styleBox(c, COLORS.panel, COLORS.border)
+    local t = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    t:SetPoint("TOPLEFT", 8, -6)
+    t:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+    t:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    t:SetText(title)
+    local v = c:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    v:SetPoint("TOPLEFT", 8, -19)
+    v:SetFont(STANDARD_TEXT_FONT, 13, "OUTLINE")
+    v:SetTextColor(accent[1], accent[2], accent[3], 1)
+    local s = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    s:SetPoint("BOTTOMLEFT", 8, 6)
+    s:SetPoint("RIGHT", -6, 0)
+    s:SetJustifyH("LEFT")
+    s:SetWordWrap(false)
+    s:SetFont(STANDARD_TEXT_FONT, 9, "")
+    s:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    c._val = v
+    c._sub = s
+    return c
+end
+
+local function buildMainFrame()
+    if mainFrame then return mainFrame end
+    local f = CreateFrame("Frame", "CadenceFrame", UIParent, "BackdropTemplate")
+    f:SetSize(780, 500)
+    local pos = (CD.settings and CD.settings.windowPos) or { point = "CENTER", x = 0, y = 20 }
+    f:SetPoint(pos.point or "CENTER", UIParent, pos.point or "CENTER", pos.x or 0, pos.y or 20)
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        local pt, _, _, x, y = self:GetPoint()
+        if CD.settings then
+            CD.settings.windowPos = { point = pt, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+        end
+    end)
+    styleBox(f, COLORS.bg, COLORS.emerald)
+    tinsert(UISpecialFrames, "CadenceFrame")
+
+    -- Header Bar
+    local hdr = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    hdr:SetHeight(32)
+    hdr:SetPoint("TOPLEFT", 1, -1)
+    hdr:SetPoint("TOPRIGHT", -1, -1)
+    styleBox(hdr, COLORS.panel, COLORS.border)
+
+    local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("LEFT", 12, 0)
+    title:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+    title:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+    title:SetText("CADENCE  |cff64748b// WAYFINDING, ROUTES & EFFICIENCY  v" .. CD.VERSION .. "|r")
+
+    local closeBtn = makeButton(hdr, "×", 22, 20, function() f:Hide() end)
+    closeBtn:SetPoint("RIGHT", -6, 0)
+
+    local sessHdrBtn = makeButton(hdr, "START SESSION", 104, 20, function()
+        if Tracker.IsSessionActive() then
+            Tracker.StopSession()
+        else
+            Tracker.StartSession()
+        end
+        UI.Refresh()
+    end)
+    sessHdrBtn:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
+    f._sessHdrBtn = sessHdrBtn
+
+    local widgetHdrBtn = makeButton(hdr, "WIDGET", 62, 20, function()
+        UI.ToggleWidget()
+    end)
+    widgetHdrBtn:SetPoint("RIGHT", sessHdrBtn, "LEFT", -6, 0)
+    f._widgetHdrBtn = widgetHdrBtn
+
+    -- Top Nav Tabs
+    local tabBar = CreateFrame("Frame", nil, f)
+    tabBar:SetHeight(24)
+    tabBar:SetPoint("TOPLEFT", 10, -40)
+    tabBar:SetPoint("TOPRIGHT", -10, -40)
+
+    local tabDefs = {
+        { id = "COMPASS",   label = "ZONE COMPASS",   w = 114 },
+        { id = "SESSIONS",  label = "TEMPO & SESSIONS", w = 128 },
+        { id = "ROUTES",    label = "FLIGHTS & BOATS", w = 118 },
+        { id = "CHRONICLE", label = "CHRONICLE",       w = 96 },
+    }
+    f._tabs = {}
+    local prevT = nil
+    for _, td in ipairs(tabDefs) do
+        local tb = makeButton(tabBar, td.label, td.w, 22, function()
+            activeTab = td.id
+            UI.Refresh()
+        end)
+        if not prevT then tb:SetPoint("LEFT", 0, 0) else tb:SetPoint("LEFT", prevT, "RIGHT", 6, 0) end
+        f._tabs[td.id] = tb
+        prevT = tb
+    end
+
+    local statusLbl = tabBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statusLbl:SetPoint("RIGHT", -2, 0)
+    statusLbl:SetFont(STANDARD_TEXT_FONT, 9, "")
+    statusLbl:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    f._statusLbl = statusLbl
+
+    -- =====================================================================
+    -- TAB 1: ZONE & DUNGEON COMPASS
+    -- =====================================================================
+    local pComp = CreateFrame("Frame", nil, f)
+    pComp:SetPoint("TOPLEFT", 10, -70)
+    pComp:SetPoint("BOTTOMRIGHT", -10, 10)
+    f._pComp = pComp
+
+    local cBar = CreateFrame("Frame", nil, pComp, "BackdropTemplate")
+    cBar:SetHeight(28)
+    cBar:SetPoint("TOPLEFT", 0, 0)
+    cBar:SetPoint("TOPRIGHT", 0, 0)
+    styleBox(cBar, COLORS.panel, COLORS.border)
+
+    local btnZones = makeButton(cBar, "ZONES", 64, 20, function()
+        compassMode = "ZONES"
+        UI.Refresh()
+    end)
+    btnZones:SetPoint("LEFT", 6, 0)
+    local btnDungs = makeButton(cBar, "DUNGEONS", 78, 20, function()
+        compassMode = "DUNGEONS"
+        UI.Refresh()
+    end)
+    btnDungs:SetPoint("LEFT", btnZones, "RIGHT", 4, 0)
+
+    local btnFilter = makeButton(cBar, "IN-RANGE", 76, 20, function()
+        compassInRangeOnly = not compassInRangeOnly
+        UI.Refresh()
+    end)
+    btnFilter:SetPoint("LEFT", btnDungs, "RIGHT", 10, 0)
+
+    local cHearthLbl = cBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cHearthLbl:SetPoint("RIGHT", -8, 0)
+    cHearthLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    pComp._btnZones = btnZones
+    pComp._btnDungs = btnDungs
+    pComp._btnFilter = btnFilter
+    pComp._hearthLbl = cHearthLbl
+
+    -- Column header strip
+    local cHdr = CreateFrame("Frame", nil, pComp)
+    cHdr:SetHeight(18)
+    cHdr:SetPoint("TOPLEFT", 0, -32)
+    cHdr:SetPoint("TOPRIGHT", -24, -32)
+    local function addCol(txt, x, align, w)
+        local fs = cHdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("LEFT", x, 0)
+        if w then fs:SetWidth(w) end
+        fs:SetJustifyH(align or "LEFT")
+        fs:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+        fs:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+        fs:SetText(txt)
+    end
+    addCol("DESTINATION (LVL)", 8, "LEFT", 185)
+    addCol("DIRECT (HERE)", 202, "LEFT", 95)
+    addCol("VIA HEARTH", 302, "LEFT", 128)
+    addCol("XP/HR · G/HR", 438, "LEFT", 140)
+    addCol("PAYBACK / PVP", 585, "LEFT", 145)
+
+    local cScroll = CreateFrame("ScrollFrame", nil, pComp, "UIPanelScrollFrameTemplate")
+    cScroll:SetPoint("TOPLEFT", 0, -52)
+    cScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+    if cScroll.SetClipsChildren then cScroll:SetClipsChildren(true) end
+    local cContent = CreateFrame("Frame", nil, cScroll)
+    cContent:SetSize(732, 1)
+    cScroll:SetScrollChild(cContent)
+    pComp._content = cContent
+    pComp._rows = {}
+
+    -- =====================================================================
+    -- TAB 2: TEMPO METER & EFFICIENCY SESSIONS
+    -- =====================================================================
+    local pSess = CreateFrame("Frame", nil, f)
+    pSess:SetPoint("TOPLEFT", 10, -70)
+    pSess:SetPoint("BOTTOMRIGHT", -10, 10)
+    f._pSess = pSess
+
+    local kpiW = 184
+    local kpi1 = makeKPICard(pSess, "LIVE XP / HOUR", COLORS.cyan)
+    kpi1:SetSize(kpiW, 56)
+    kpi1:SetPoint("TOPLEFT", 0, 0)
+    local kpi2 = makeKPICard(pSess, "PROJECTED GOLD / HR", COLORS.gold)
+    kpi2:SetSize(kpiW, 56)
+    kpi2:SetPoint("LEFT", kpi1, "RIGHT", 8, 0)
+    local kpi3 = makeKPICard(pSess, "CADENCE TEMPO", COLORS.emerald)
+    kpi3:SetSize(kpiW, 56)
+    kpi3:SetPoint("LEFT", kpi2, "RIGHT", 8, 0)
+    local kpi4 = makeKPICard(pSess, "RESTED & KILLS TO DING", COLORS.amber)
+    kpi4:SetSize(kpiW, 56)
+    kpi4:SetPoint("LEFT", kpi3, "RIGHT", 8, 0)
+    pSess._kpis = { kpi1, kpi2, kpi3, kpi4 }
+
+    -- 3-Segment Horizontal Tempo Bar (Active / Transit / Town)
+    local tempoBox = CreateFrame("Frame", nil, pSess, "BackdropTemplate")
+    tempoBox:SetHeight(24)
+    tempoBox:SetPoint("TOPLEFT", 0, -64)
+    tempoBox:SetPoint("TOPRIGHT", 0, -64)
+    styleBox(tempoBox, COLORS.panel, COLORS.border)
+
+    local tAct = tempoBox:CreateTexture(nil, "ARTWORK")
+    tAct:SetPoint("TOPLEFT", 1, -1)
+    tAct:SetPoint("BOTTOMLEFT", 1, 1)
+    tAct:SetColorTexture(0.20, 0.85, 0.56, 0.55)
+    local tTrn = tempoBox:CreateTexture(nil, "ARTWORK")
+    tTrn:SetPoint("TOPLEFT", tAct, "TOPRIGHT", 0, 0)
+    tTrn:SetPoint("BOTTOMLEFT", tAct, "BOTTOMRIGHT", 0, 0)
+    tTrn:SetColorTexture(0.22, 0.74, 0.97, 0.50)
+    local tTwn = tempoBox:CreateTexture(nil, "ARTWORK")
+    tTwn:SetPoint("TOPLEFT", tTrn, "TOPRIGHT", 0, 0)
+    tTwn:SetPoint("BOTTOMLEFT", tTrn, "BOTTOMRIGHT", 0, 0)
+    tTwn:SetColorTexture(0.96, 0.62, 0.04, 0.45)
+
+    local tLbl = tempoBox:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    tLbl:SetPoint("CENTER", 0, 0)
+    tLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    tempoBox._act = tAct
+    tempoBox._trn = tTrn
+    tempoBox._twn = tTwn
+    tempoBox._lbl = tLbl
+    pSess._tempoBox = tempoBox
+
+    local sTitle = pSess:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sTitle:SetPoint("TOPLEFT", 2, -96)
+    sTitle:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    sTitle:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    sTitle:SetText("SAVED EFFICIENCY SESSIONS (START/STOP VIA HEADER OR /CAD START)")
+
+    local sScroll = CreateFrame("ScrollFrame", nil, pSess, "UIPanelScrollFrameTemplate")
+    sScroll:SetPoint("TOPLEFT", 0, -112)
+    sScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+    if sScroll.SetClipsChildren then sScroll:SetClipsChildren(true) end
+    local sContent = CreateFrame("Frame", nil, sScroll)
+    sContent:SetSize(732, 1)
+    sScroll:SetScrollChild(sContent)
+    pSess._content = sContent
+    pSess._rows = {}
+
+    local sEmpty = pSess:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sEmpty:SetPoint("CENTER", sScroll, "CENTER", 0, 0)
+    sEmpty:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    sEmpty:SetText("No saved sessions yet. Click START SESSION before a grind run to log XP/hr, G/hr & Tempo.")
+    pSess._empty = sEmpty
+
+    -- =====================================================================
+    -- TAB 3: FLIGHTS & BOATS (Cycle Clock + Learned Flight Times)
+    -- =====================================================================
+    local pRoutes = CreateFrame("Frame", nil, f)
+    pRoutes:SetPoint("TOPLEFT", 10, -70)
+    pRoutes:SetPoint("BOTTOMRIGHT", -10, 10)
+    f._pRoutes = pRoutes
+
+    local bTitle = pRoutes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    bTitle:SetPoint("TOPLEFT", 2, -2)
+    bTitle:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    bTitle:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+    bTitle:SetText("BOAT, TRAM & ZEPPELIN ORACLE (AUTO-CALIBRATES ON CROSSING OR CLICK 'MARK DOCKED')")
+    pRoutes._boatCards = {}
+
+    local fTitle = pRoutes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fTitle:SetPoint("TOPLEFT", 2, -162)
+    fTitle:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    fTitle:SetTextColor(COLORS.cyan[1], COLORS.cyan[2], COLORS.cyan[3], 1)
+    fTitle:SetText("MEASURED FLIGHT PATH TIMERS (SELF-CALIBRATED FROM YOUR FLIGHTS)")
+
+    local fScroll = CreateFrame("ScrollFrame", nil, pRoutes, "UIPanelScrollFrameTemplate")
+    fScroll:SetPoint("TOPLEFT", 0, -178)
+    fScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+    if fScroll.SetClipsChildren then fScroll:SetClipsChildren(true) end
+    local fContent = CreateFrame("Frame", nil, fScroll)
+    fContent:SetSize(732, 1)
+    fScroll:SetScrollChild(fContent)
+    pRoutes._fContent = fContent
+    pRoutes._fRows = {}
+
+    local fEmpty = pRoutes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fEmpty:SetPoint("CENTER", fScroll, "CENTER", 0, 0)
+    fEmpty:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    fEmpty:SetText("No flight paths measured yet. Take any Flight Master route — Cadence times it automatically!")
+    pRoutes._fEmpty = fEmpty
+
+    -- =====================================================================
+    -- TAB 4: CHRONICLE (Zone Time Ledger + Level-Up Autobiography)
+    -- =====================================================================
+    local pChron = CreateFrame("Frame", nil, f)
+    pChron:SetPoint("TOPLEFT", 10, -70)
+    pChron:SetPoint("BOTTOMRIGHT", -10, 10)
+    f._pChron = pChron
+
+    local zHdr = pChron:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    zHdr:SetPoint("TOPLEFT", 2, -2)
+    zHdr:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    zHdr:SetTextColor(COLORS.cyan[1], COLORS.cyan[2], COLORS.cyan[3], 1)
+    zHdr:SetText("TIME SPENT & EMPIRICAL PACE BY ZONE")
+
+    local zScroll = CreateFrame("ScrollFrame", nil, pChron, "UIPanelScrollFrameTemplate")
+    zScroll:SetPoint("TOPLEFT", 0, -18)
+    zScroll:SetPoint("BOTTOMLEFT", 0, 0)
+    zScroll:SetWidth(356)
+    if zScroll.SetClipsChildren then zScroll:SetClipsChildren(true) end
+    local zContent = CreateFrame("Frame", nil, zScroll)
+    zContent:SetSize(332, 1)
+    zScroll:SetScrollChild(zContent)
+    pChron._zContent = zContent
+    pChron._zRows = {}
+
+    local cHdrL = pChron:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cHdrL:SetPoint("TOPLEFT", 386, -2)
+    cHdrL:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    cHdrL:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+    cHdrL:SetText("LEVEL-UP CHRONICLE")
+
+    local lScroll = CreateFrame("ScrollFrame", nil, pChron, "UIPanelScrollFrameTemplate")
+    lScroll:SetPoint("TOPLEFT", 384, -18)
+    lScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+    if lScroll.SetClipsChildren then lScroll:SetClipsChildren(true) end
+    local lContent = CreateFrame("Frame", nil, lScroll)
+    lContent:SetSize(350, 1)
+    lScroll:SetScrollChild(lContent)
+    pChron._lContent = lContent
+    pChron._lRows = {}
+
+    local lEmpty = pChron:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    lEmpty:SetPoint("CENTER", lScroll, "CENTER", 0, 0)
+    lEmpty:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    lEmpty:SetText("Ding a level to start your Chronicle!")
+    pChron._lEmpty = lEmpty
+
+    f:Hide()
+    mainFrame = f
+    return f
+end
+
+-- =========================================================================
+-- 4. TAB REFRESHERS (Zero per-refresh closures!)
+-- =========================================================================
+local function refreshCompassTab(p)
+    p._btnZones:SetActive(compassMode == "ZONES")
+    p._btnDungs:SetActive(compassMode == "DUNGEONS")
+    p._btnFilter:SetActive(compassInRangeOnly)
+    p._btnFilter._label:SetText(compassInRangeOnly and "IN-RANGE" or "ALL LVLS")
+
+    local hCD, hReady = Core.GetHearthstoneCooldown()
+    local bind = Core.GetBindLocationName()
+    local hStatus = hReady and "|cff34d399READY|r" or ("|cfff59e0bCD " .. Core.FormatDuration(hCD, true) .. "|r")
+    p._hearthLbl:SetText(string.format("|cff94a3b8Here:|r |cffffffff%s|r  ·  |cff94a3b8Hearth:|r %s (%s)",
+        Core.GetCurrentZone(), bind, hStatus))
+
+    local list = Travel.GetCompassList(compassMode, compassInRangeOnly)
+    for _, r in ipairs(p._rows) do r:Hide() end
+
+    local rowH = 30
+    for i, d in ipairs(list) do
+        local r = p._rows[i]
+        if not r then
+            r = CreateFrame("Frame", nil, p._content, "BackdropTemplate")
+            r:SetSize(732, rowH)
+            r:EnableMouse(true)
+            r:SetScript("OnEnter", onCompassRowEnter)
+            r:SetScript("OnLeave", hideTooltip)
+
+            r._name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._name:SetPoint("LEFT", 8, 0)
+            r._name:SetWidth(188)
+            r._name:SetJustifyH("LEFT")
+            r._name:SetWordWrap(false)
+            r._name:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+
+            r._direct = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._direct:SetPoint("LEFT", 202, 0)
+            r._direct:SetWidth(95)
+            r._direct:SetJustifyH("LEFT")
+            r._direct:SetWordWrap(false)
+            r._direct:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            r._hearth = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._hearth:SetPoint("LEFT", 302, 0)
+            r._hearth:SetWidth(130)
+            r._hearth:SetJustifyH("LEFT")
+            r._hearth:SetWordWrap(false)
+            r._hearth:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            r._rates = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._rates:SetPoint("LEFT", 438, 0)
+            r._rates:SetWidth(142)
+            r._rates:SetJustifyH("LEFT")
+            r._rates:SetWordWrap(false)
+            r._rates:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            r._extra = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._extra:SetPoint("LEFT", 585, 0)
+            r._extra:SetWidth(142)
+            r._extra:SetJustifyH("LEFT")
+            r._extra:SetWordWrap(false)
+            r._extra:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            p._rows[i] = r
+        end
+
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -(i - 1) * (rowH + 3))
+        local bc = (d.route and d.route.inTargetZone) and COLORS.cyan
+            or ((d.route and d.route.recommendHearth) and COLORS.emerald or COLORS.border)
+        styleBox(r, COLORS.panel, bc)
+
+        r._name:SetTextColor(d.color[1], d.color[2], d.color[3], 1)
+        r._name:SetText(string.format("%s  (%d-%d)", d.name, d.minLvl, d.maxLvl))
+
+        local rt = d.route
+        if rt and rt.inTargetZone and not d.isDungeon then
+            r._direct:SetText("|cff38bdf8HERE NOW|r")
+        elseif rt and rt.directSec then
+            r._direct:SetText("|cffffffff" .. Core.FormatDuration(rt.directSec, true) .. "|r")
+        else
+            r._direct:SetText("|cff64748b--|r")
+        end
+
+        if rt and rt.hearthSec then
+            if rt.recommendHearth then
+                r._hearth:SetText(string.format("|cff34d399%s (-%s)|r", Core.FormatDuration(rt.hearthSec, true), Core.FormatDuration(rt.savesSec, true)))
+            elseif not rt.hearthReady and rt.savesSec >= 25 then
+                r._hearth:SetText(string.format("|cfff59e0b%s (CD)|r", Core.FormatDuration(rt.hearthSec, true)))
+            else
+                r._hearth:SetText("|cff94a3b8" .. Core.FormatDuration(rt.hearthSec, true) .. "|r")
+            end
+        else
+            r._hearth:SetText("|cff64748b--|r")
+        end
+
+        local xpPart = d.zoneXPHr and ("|cff38bdf8" .. Core.FormatXP(d.zoneXPHr) .. "xp|r") or "|cff64748b--xp|r"
+        local gPart = (d.azIntel and d.azIntel.avgGPH) and (" |cffffd700" .. Core.FormatGold(d.azIntel.avgGPH, true) .. "/h|r")
+            or ((d.azIntel and d.azIntel.topMobEV > 0) and (" |cff34d399~" .. Core.FormatGold(d.azIntel.topMobEV, true) .. "/k|r") or "")
+        r._rates:SetText(xpPart .. gPart)
+
+        local exParts = {}
+        if d.paybackMin then
+            table.insert(exParts, "|cff34d399pay " .. d.paybackMin .. "m|r")
+        end
+        if d.vigTraffic then
+            local rate = d.vigTraffic.curHourRate or d.vigTraffic.ratePerHr
+            local vHex = (rate >= 4) and "|cfff87171" or ((rate >= 1) and "|cfff59e0b" or "|cff34d399")
+            table.insert(exParts, string.format("%s%.1f/h PvP|r", vHex, rate))
+        elseif d.zoneTime and d.zoneTime >= 60 then
+            table.insert(exParts, "|cff94a3b8" .. Core.FormatDuration(d.zoneTime, true) .. " logged|r")
+        end
+        r._extra:SetText(#exParts > 0 and table.concat(exParts, " · ") or "|cff64748b--|r")
+
+        r._rowData = d
+        r:Show()
+    end
+    p._content:SetHeight(math.max(1, #list * (rowH + 3)))
+end
+
+local function refreshSessionsTab(p)
+    local st = Tracker.GetLiveStats()
+    local k = p._kpis
+    k[1]._val:SetText(Core.FormatXP(st.xpHr) .. " / hr")
+    k[1]._sub:SetText(st.dingSec and ("Ding in " .. Core.FormatDuration(st.dingSec)) or ("Session XP: " .. Core.FormatXP(st.xp)))
+
+    k[2]._val:SetText(Core.FormatGold(st.gph, true) .. " / hr")
+    k[2]._sub:SetText("Looted: " .. Core.FormatGold(st.lootCopper, true) .. " (AzMet prices)")
+
+    k[3]._val:SetText(string.format("%d%% ACTIVE", st.activePct))
+    k[3]._sub:SetText(string.format("Transit %d%% · Town %d%%", st.transitPct, st.townPct))
+
+    k[4]._val:SetText(st.killsToDing and ("~" .. tostring(st.killsToDing) .. " kills") or (tostring(st.kills) .. " kills"))
+    k[4]._sub:SetText(string.format("Rested: %.1f bars (%.0f%% lvl)", st.restedBars, st.xpPct))
+
+    local tb = p._tempoBox
+    local totalW = math.max(10, (tb:GetWidth() or 758) - 2)
+    local wAct = math.max(1, math.floor(totalW * (st.activePct / 100)))
+    local wTrn = math.max(1, math.floor(totalW * (st.transitPct / 100)))
+    local wTwn = math.max(1, totalW - wAct - wTrn)
+    tb._act:SetWidth(wAct)
+    tb._trn:SetWidth(wTrn)
+    tb._twn:SetWidth(wTwn)
+    tb._lbl:SetText(string.format("%s (%s):  Active %s (%d%%)  ·  Transit %s (%d%%)  ·  Town %s (%d%%)",
+        st.isExplicit and ("LIVE SESSION: " .. st.zone) or ("AUTO PACE: " .. st.zone),
+        Core.FormatDuration(st.dur, true),
+        Core.FormatDuration(st.activeSec, true), st.activePct,
+        Core.FormatDuration(st.transitSec, true), st.transitPct,
+        Core.FormatDuration(st.townSec, true), st.townPct))
+
+    local list = (CD.db and CD.db.sessions) or {}
+    for _, r in ipairs(p._rows) do r:Hide() end
+    p._empty:SetShown(#list == 0)
+
+    local rowH = 34
+    local idxOut = 0
+    for i = #list, 1, -1 do
+        local s = list[i]
+        if type(s) == "table" then
+            idxOut = idxOut + 1
+            local r = p._rows[idxOut]
+            if not r then
+                r = CreateFrame("Frame", nil, p._content, "BackdropTemplate")
+                r:SetSize(732, rowH)
+                r:EnableMouse(true)
+                r:SetScript("OnEnter", onSessionRowEnter)
+                r:SetScript("OnLeave", hideTooltip)
+                r._top = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r._top:SetPoint("TOPLEFT", 8, -4)
+                r._top:SetPoint("RIGHT", -36, 0)
+                r._top:SetJustifyH("LEFT")
+                r._top:SetWordWrap(false)
+                r._top:SetFont(STANDARD_TEXT_FONT, 10, "")
+                r._bot = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r._bot:SetPoint("BOTTOMLEFT", 8, 4)
+                r._bot:SetPoint("RIGHT", -36, 0)
+                r._bot:SetJustifyH("LEFT")
+                r._bot:SetWordWrap(false)
+                r._bot:SetFont(STANDARD_TEXT_FONT, 9, "")
+                r._bot:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+                r._del = makeButton(r, "×", 20, 20, onSessionDelClick)
+                r._del:SetPoint("RIGHT", -6, 0)
+                p._rows[idxOut] = r
+            end
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", 0, -(idxOut - 1) * (rowH + 3))
+            styleBox(r, COLORS.panel, (s.activePct or 0) >= 70 and COLORS.emerald or COLORS.border)
+            r._top:SetText(string.format("|cffffffff%s|r |cff94a3b8(L%s · %s)|r   |cff38bdf8%s XP/hr|r  ·  |cffffd700%s/hr|r  ·  |cff34d399%d%% Active|r",
+                s.zone or "Zone", tostring(s.level or "?"), Core.FormatDuration(s.dur, true),
+                Core.FormatXP(s.xpHr), Core.FormatGold(s.gph, true), s.activePct or 0))
+            r._bot:SetText(string.format("%d kills · %s XP · %s loot · Transit %d%% · Town %d%% · %s",
+                s.kills or 0, Core.FormatXP(s.xp), Core.FormatGold(s.lootCopper, true),
+                s.transitPct or 0, s.townPct or 0, Core.FormatAgo(s.t)))
+            r._sessData = s
+            r._del._delIdx = i
+            r:Show()
+        end
+    end
+    p._content:SetHeight(math.max(1, idxOut * (rowH + 3)))
+end
+
+local function refreshRoutesTab(p)
+    local facCode = (Core.GetPlayerFaction() == "Horde") and "H" or "A"
+    local boats = {}
+    for _, br in ipairs(Travel.BOAT_ROUTES) do
+        if br.fac == "N" or br.fac == facCode then
+            table.insert(boats, br)
+        end
+    end
+
+    for _, c in ipairs(p._boatCards) do c:Hide() end
+    local cardW, cardH = 374, 42
+    for i, br in ipairs(boats) do
+        local c = p._boatCards[i]
+        if not c then
+            c = CreateFrame("Frame", nil, p, "BackdropTemplate")
+            c:SetSize(cardW, cardH)
+            c._title = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            c._title:SetPoint("TOPLEFT", 8, -6)
+            c._title:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            c._sub = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            c._sub:SetPoint("BOTTOMLEFT", 8, 6)
+            c._sub:SetFont(STANDARD_TEXT_FONT, 9, "")
+            c._btn = makeButton(c, "Mark Docked", 84, 22, onBoatMarkClick)
+            c._btn:SetPoint("RIGHT", -8, 0)
+            p._boatCards[i] = c
+        end
+        local col = (i - 1) % 2
+        local row = math.floor((i - 1) / 2)
+        c:ClearAllPoints()
+        c:SetPoint("TOPLEFT", col * (cardW + 10), -18 - row * (cardH + 6))
+
+        local info = Tracker.GetBoatCountdown(br.id)
+        local bc = (info and info.calibrated) and COLORS.emerald or COLORS.border
+        styleBox(c, COLORS.panel, bc)
+        c._title:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
+        c._title:SetText(string.format("[%s] %s", br.kind, br.name))
+        if info and info.calibrated then
+            local status = info.atDock and "|cff34d399AT DOCK NOW|r" or ("|cff38bdf8Next ~" .. Core.FormatDuration(info.etaSec, true) .. "|r")
+            c._sub:SetText(string.format("%s  |cff94a3b8(cycle %s · %dx cal)|r", status, Core.FormatDuration(info.cycle, true), info.n or 1))
+        else
+            c._sub:SetText("|cff64748bUnmarked · Est cycle " .. Core.FormatDuration(br.defaultCycle, true) .. " (click when docked)|r")
+        end
+        c._btn._routeID = br.id
+        c:Show()
+    end
+
+    -- Learned Flight Times list
+    local ftList = {}
+    for k, rec in pairs((CD.db and CD.db.flightTimes) or {}) do
+        if type(rec) == "table" and (rec.sec or 0) > 0 then
+            table.insert(ftList, { key = k, rec = rec })
+        end
+    end
+    table.sort(ftList, function(a, b) return (a.rec.last or 0) > (b.rec.last or 0) end)
+
+    for _, r in ipairs(p._fRows) do r:Hide() end
+    p._fEmpty:SetShown(#ftList == 0)
+
+    local rowH = 26
+    for i, it in ipairs(ftList) do
+        local r = p._fRows[i]
+        if not r then
+            r = CreateFrame("Frame", nil, p._fContent, "BackdropTemplate")
+            r:SetSize(732, rowH)
+            r._left = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._left:SetPoint("LEFT", 8, 0)
+            r._left:SetFont(STANDARD_TEXT_FONT, 10, "")
+            r._right = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._right:SetPoint("RIGHT", -34, 0)
+            r._right:SetFont(STANDARD_TEXT_FONT, 9, "")
+            r._del = makeButton(r, "×", 18, 18, onFlightDelClick)
+            r._del:SetPoint("RIGHT", -6, 0)
+            p._fRows[i] = r
+        end
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -(i - 1) * (rowH + 3))
+        styleBox(r, COLORS.panel, COLORS.border)
+        local rec = it.rec
+        r._left:SetText(string.format("|cffffffff%s|r  |cff64748b->|r  |cff34d399%s|r", rec.origin or it.key, rec.dest or ""))
+        r._right:SetText(string.format("|cff38bdf8%s|r  |cff94a3b8(%dx flown · %s)|r",
+            Core.FormatDuration(rec.sec), rec.n or 1, Core.FormatAgo(rec.last)))
+        r._del._delKey = it.key
+        r:Show()
+    end
+    p._fContent:SetHeight(math.max(1, #ftList * (rowH + 3)))
+end
+
+local function refreshChronicleTab(p)
+    -- Left: Time Spent by Zone
+    local zList = {}
+    for zn, rec in pairs((CD.db and CD.db.zoneTime) or {}) do
+        if type(rec) == "table" and (rec.total or 0) > 0 then
+            table.insert(zList, { zone = zn, rec = rec })
+        end
+    end
+    table.sort(zList, function(a, b) return (a.rec.total or 0) > (b.rec.total or 0) end)
+
+    for _, r in ipairs(p._zRows) do r:Hide() end
+    local zRowH = 32
+    for i, it in ipairs(zList) do
+        local r = p._zRows[i]
+        if not r then
+            r = CreateFrame("Frame", nil, p._zContent, "BackdropTemplate")
+            r:SetSize(332, zRowH)
+            r._top = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._top:SetPoint("TOPLEFT", 8, -4)
+            r._top:SetPoint("RIGHT", -8, 0)
+            r._top:SetJustifyH("LEFT")
+            r._top:SetWordWrap(false)
+            r._top:SetFont(STANDARD_TEXT_FONT, 10, "")
+            r._bot = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._bot:SetPoint("BOTTOMLEFT", 8, 4)
+            r._bot:SetPoint("RIGHT", -8, 0)
+            r._bot:SetJustifyH("LEFT")
+            r._bot:SetWordWrap(false)
+            r._bot:SetFont(STANDARD_TEXT_FONT, 9, "")
+            r._bot:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+            p._zRows[i] = r
+        end
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -(i - 1) * (zRowH + 3))
+        styleBox(r, COLORS.panel, (it.zone == Core.GetCurrentZone()) and COLORS.cyan or COLORS.border)
+        local rec = it.rec
+        local actPct = math.floor(((rec.active or 0) / math.max(1, rec.total or 1)) * 100 + 0.5)
+        local xpHrStr = ((rec.active or 0) >= 120 and (rec.xp or 0) > 0)
+            and (" · |cff38bdf8" .. Core.FormatXP(rec.xp / (rec.active / 3600)) .. "/hr|r") or ""
+        r._top:SetText(string.format("|cffffffff%s|r  |cff34d399%s|r", it.zone, Core.FormatDuration(rec.total)))
+        r._bot:SetText(string.format("%d%% Active · %d kills%s", actPct, rec.kills or 0, xpHrStr))
+        r:Show()
+    end
+    p._zContent:SetHeight(math.max(1, #zList * (zRowH + 3)))
+
+    -- Right: Level-Up Chronicle
+    local cList = (CD.db and CD.db.chronicle) or {}
+    for _, r in ipairs(p._lRows) do r:Hide() end
+    p._lEmpty:SetShown(#cList == 0)
+
+    local lRowH = 34
+    local outIdx = 0
+    for i = #cList, 1, -1 do
+        local m = cList[i]
+        if type(m) == "table" then
+            outIdx = outIdx + 1
+            local r = p._lRows[outIdx]
+            if not r then
+                r = CreateFrame("Frame", nil, p._lContent, "BackdropTemplate")
+                r:SetSize(350, lRowH)
+                r._top = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r._top:SetPoint("TOPLEFT", 8, -4)
+                r._top:SetPoint("RIGHT", -30, 0)
+                r._top:SetJustifyH("LEFT")
+                r._top:SetWordWrap(false)
+                r._top:SetFont(STANDARD_TEXT_FONT, 10, "")
+                r._bot = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r._bot:SetPoint("BOTTOMLEFT", 8, 4)
+                r._bot:SetPoint("RIGHT", -30, 0)
+                r._bot:SetJustifyH("LEFT")
+                r._bot:SetWordWrap(false)
+                r._bot:SetFont(STANDARD_TEXT_FONT, 9, "")
+                r._bot:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+                r._del = makeButton(r, "×", 18, 18, onChronDelClick)
+                r._del:SetPoint("RIGHT", -6, 0)
+                p._lRows[outIdx] = r
+            end
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", 0, -(outIdx - 1) * (lRowH + 3))
+            styleBox(r, COLORS.panel, COLORS.gold)
+            r._top:SetText(string.format("|cffffd700DING L%d|r  |cffffffff%s|r  |cff94a3b8(%s)|r",
+                m.level or 0, m.zone or "Azeroth", m.char or "Player"))
+            r._bot:SetText(string.format("Active: %s · %s XP/hr · %s",
+                Core.FormatDuration(m.activeSec or 0, true), Core.FormatXP(m.avgXPHr or 0), Core.FormatAgo(m.t)))
+            r._del._delIdx = i
+            r:Show()
+        end
+    end
+    p._lContent:SetHeight(math.max(1, outIdx * (lRowH + 3)))
+end
+
+function UI.Refresh()
+    if not mainFrame or not mainFrame:IsShown() or not CD.db then return end
+    local f = mainFrame
+    for id, btn in pairs(f._tabs) do
+        btn:SetActive(id == activeTab)
+    end
+    local sessOn = Tracker.IsSessionActive()
+    f._sessHdrBtn:SetActive(sessOn)
+    f._sessHdrBtn._label:SetText(sessOn and "STOP SESSION" or "START SESSION")
+    if f._widgetHdrBtn then
+        f._widgetHdrBtn:SetActive(CD.settings and CD.settings.showWidget == true)
+    end
+
+    local lvl = Core.GetPlayerLevel()
+    local st = Tracker.GetLiveStats()
+    f._statusLbl:SetText(string.format("L%d %s  ·  %s XP/hr  ·  %d%% Active",
+        lvl, Core.GetPlayerFaction(), Core.FormatXP(st.xpHr), st.activePct))
+
+    f._pComp:SetShown(activeTab == "COMPASS")
+    f._pSess:SetShown(activeTab == "SESSIONS")
+    f._pRoutes:SetShown(activeTab == "ROUTES")
+    f._pChron:SetShown(activeTab == "CHRONICLE")
+
+    if activeTab == "COMPASS" then
+        refreshCompassTab(f._pComp)
+    elseif activeTab == "SESSIONS" then
+        refreshSessionsTab(f._pSess)
+    elseif activeTab == "ROUTES" then
+        refreshRoutesTab(f._pRoutes)
+    elseif activeTab == "CHRONICLE" then
+        refreshChronicleTab(f._pChron)
+    end
+end
+
+function UI.Toggle()
+    local f = buildMainFrame()
+    if f:IsShown() then
+        f:Hide()
+    else
+        f:Show()
+        UI.Refresh()
+    end
+end
+
+function UI.OpenTab(tabId, subMode)
+    if tabId then activeTab = tabId end
+    if subMode then compassMode = subMode end
+    local f = buildMainFrame()
+    f:Show()
+    UI.Refresh()
+end
+
+-- Periodic 2s UI refresh ONLY while the Cadence dashboard or Widget is visible (zero idle overhead!)
+local uiTicker = nil
+local function ensureUITicker()
+    if uiTicker or not C_Timer or not C_Timer.NewTicker then return end
+    uiTicker = C_Timer.NewTicker(2.0, function()
+        if mainFrame and mainFrame:IsShown() then
+            UI.Refresh()
+        end
+        if CD.settings and CD.settings.showWidget then
+            refreshWidget()
+        end
+    end)
+end
+
+-- =========================================================================
+-- EVENT SUBSCRIPTIONS
+-- =========================================================================
+CD.Subscribe(function(event, payload)
+    if event == "DB_READY" then
+        ensureMinimapButton()
+        refreshWidget()
+        ensureUITicker()
+    elseif event == "MINIMAP_TOGGLE" then
+        ensureMinimapButton()
+    elseif event == "POSITIONS_RESET" then
+        ensureMinimapButton()
+        if flightBar then
+            flightBar:ClearAllPoints()
+            flightBar:SetPoint("TOP", UIParent, "TOP", 0, -72)
+        end
+        if widgetFrame then
+            widgetFrame:ClearAllPoints()
+            widgetFrame:SetPoint("TOP", UIParent, "TOP", 0, -36)
+        end
+        if mainFrame then
+            mainFrame:ClearAllPoints()
+            mainFrame:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+        end
+    elseif event == "FLIGHT_STATE" or event == "FLIGHT_TICK" then
+        updateFlightBar(payload)
+    elseif event == "DATA_UPDATED" or event == "ZONE_CHANGED" or event == "SESSION_CHANGED" then
+        if mainFrame and mainFrame:IsShown() then
+            UI.Refresh()
+        end
+        if CD.settings and CD.settings.showWidget then
+            refreshWidget()
+        end
+    end
+end)

@@ -1,0 +1,410 @@
+local ADDON_NAME, CD = ...
+
+CD.ADDON_NAME = ADDON_NAME
+CD.VERSION = "0.1.0"
+CD.Core = {}
+local Core = CD.Core
+
+CD.listeners = {}
+
+function CD.Subscribe(fn)
+    if type(fn) == "function" then
+        table.insert(CD.listeners, fn)
+    end
+end
+
+function CD.Notify(event, ...)
+    for _, fn in ipairs(CD.listeners) do
+        local ok, err = pcall(fn, event, ...)
+        if not ok and geterrorhandler then
+            geterrorhandler()(err)
+        end
+    end
+end
+
+-- =========================================================================
+-- SAFE WOW: FOREVER 1.60.1 (12.x ENGINE) HELPERS
+-- =========================================================================
+function Core.IsSecret(v)
+    return issecretvalue and issecretvalue(v)
+end
+
+function Core.SafeCall(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c, d = pcall(fn, ...)
+    if not ok then return nil end
+    if Core.IsSecret(a) then a = nil end
+    if Core.IsSecret(b) then b = nil end
+    if Core.IsSecret(c) then c = nil end
+    if Core.IsSecret(d) then d = nil end
+    return a, b, c, d
+end
+
+function Core.NormKey(s)
+    if type(s) ~= "string" then return "" end
+    return (s:lower():gsub("[^%w%s]", " "):gsub("%s+", " "):match("^%s*(.-)%s*$")) or ""
+end
+
+function Core.GetPlayerKey()
+    local full = Core.SafeCall(GetUnitName, "player", true)
+    if type(full) ~= "string" or full == "" then
+        full = Core.SafeCall(UnitName, "player") or "Player"
+    end
+    full = full:gsub("%s*%-%s*[^%s]+$", "")
+    local realm = Core.SafeCall(GetRealmName) or "Realm"
+    return full .. "-" .. realm, full
+end
+
+function Core.GetCurrentZone()
+    local z = Core.SafeCall(GetRealZoneText)
+    if type(z) == "string" and z ~= "" then return z end
+    z = Core.SafeCall(GetZoneText)
+    return (type(z) == "string" and z ~= "") and z or "Azeroth"
+end
+
+function Core.GetCurrentSubZone()
+    local sz = Core.SafeCall(GetSubZoneText)
+    return (type(sz) == "string") and sz or ""
+end
+
+function Core.GetPlayerFaction()
+    local f = Core.SafeCall(UnitFactionGroup, "player")
+    return (f == "Horde") and "Horde" or "Alliance"
+end
+
+function Core.GetPlayerLevel()
+    local lvl = Core.SafeCall(UnitLevel, "player")
+    return (type(lvl) == "number" and lvl > 0) and lvl or 1
+end
+
+function Core.GetBindLocationName()
+    local b = Core.SafeCall(GetBindLocation)
+    return (type(b) == "string" and b ~= "") and b or "Unknown"
+end
+
+function Core.GetHearthstoneCooldown()
+    local start, dur, enable
+    if C_Container and C_Container.GetItemCooldown then
+        start, dur, enable = Core.SafeCall(C_Container.GetItemCooldown, 6948)
+    elseif C_Item and C_Item.GetItemCooldown then
+        start, dur, enable = Core.SafeCall(C_Item.GetItemCooldown, 6948)
+    elseif GetItemCooldown then
+        start, dur, enable = Core.SafeCall(GetItemCooldown, 6948)
+    end
+    if type(start) == "number" and type(dur) == "number" and start > 0 and dur > 1.5 and (enable == nil or enable == 1 or enable == true) then
+        local rem = math.max(0, (start + dur) - GetTime())
+        if rem > 1 then
+            return rem, false
+        end
+    end
+    return 0, true
+end
+
+function Core.GetItemInfo(itemID)
+    if C_Item and C_Item.GetItemInfo then
+        return C_Item.GetItemInfo(itemID)
+    elseif GetItemInfo then
+        return GetItemInfo(itemID)
+    end
+    return nil
+end
+
+-- =========================================================================
+-- FORMATTERS
+-- =========================================================================
+function Core.FormatDuration(sec, short)
+    sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+    local h = math.floor(sec / 3600)
+    local m = math.floor((sec % 3600) / 60)
+    local s = sec % 60
+    if h > 0 then
+        return short and string.format("%dh%02dm", h, m) or string.format("%dh %dm", h, m)
+    elseif m > 0 then
+        return short and string.format("%dm%02ds", m, s) or string.format("%dm %02ds", m, s)
+    else
+        return string.format("%ds", s)
+    end
+end
+
+function Core.FormatXP(xp)
+    xp = tonumber(xp) or 0
+    if xp >= 1000000 then
+        return string.format("%.2fM", xp / 1000000)
+    elseif xp >= 1000 then
+        return string.format("%.1fk", xp / 1000)
+    else
+        return tostring(math.floor(xp + 0.5))
+    end
+end
+
+function Core.FormatGold(copper, compact)
+    copper = tonumber(copper) or 0
+    if copper <= 0 then return compact and "0c" or "0c" end
+    local neg = copper < 0
+    copper = math.abs(math.floor(copper + 0.5))
+    local g = math.floor(copper / 10000)
+    local s = math.floor((copper % 10000) / 100)
+    local c = copper % 100
+    local p = neg and "-" or ""
+    if compact then
+        if g >= 10 then return string.format("%s%dg", p, g)
+        elseif g >= 1 then return string.format("%s%.1fg", p, copper / 10000)
+        elseif s >= 1 then return string.format("%s%ds", p, s)
+        else return string.format("%s%dc", p, c) end
+    end
+    if g > 0 then
+        return string.format("%s%dg %ds", p, g, s)
+    elseif s > 0 then
+        return string.format("%s%ds %dc", p, s, c)
+    else
+        return string.format("%s%dc", p, c)
+    end
+end
+
+function Core.FormatAgo(ts)
+    if type(ts) ~= "number" or ts <= 0 then return "" end
+    local d = math.max(0, time() - ts)
+    if d < 60 then return "just now"
+    elseif d < 3600 then return math.floor(d / 60) .. "m ago"
+    elseif d < 86400 then return math.floor(d / 3600) .. "h ago"
+    else return math.floor(d / 86400) .. "d ago" end
+end
+
+-- =========================================================================
+-- OPTIONAL READ-ONLY CROSS-ADDON BRIDGES (AzMet Economy + Vigilance Traffic)
+-- Zero hard dependency; gracefully returns nil if the companion addon is off.
+-- =========================================================================
+local function getAzMetRegion()
+    local adb = _G.AzerothMeteorologyDB
+    if type(adb) ~= "table" or type(adb.regions) ~= "table" then return nil end
+    local region = (GetCurrentRegionName and Core.SafeCall(GetCurrentRegionName)) or "LOCAL"
+    local realm = Core.SafeCall(GetRealmName) or "Realm"
+    local faction = Core.GetPlayerFaction()
+    local rk = string.format("%s-%s-%s", tostring(region), tostring(realm), tostring(faction))
+    if type(adb.regions[rk]) == "table" then return adb.regions[rk] end
+    for _, v in pairs(adb.regions) do
+        if type(v) == "table" then return v end
+    end
+    return nil
+end
+
+function Core.GetAzMetItemValue(itemID)
+    itemID = tonumber(itemID)
+    if not itemID or itemID <= 0 then return 0 end
+    local _, _, quality, _, _, _, _, _, _, _, sellPrice = Core.GetItemInfo(itemID)
+    sellPrice = tonumber(sellPrice) or 0
+    if quality == 0 then return sellPrice end
+    local reg = getAzMetRegion()
+    if reg then
+        local ahMin = nil
+        local h = reg.history and reg.history[itemID]
+        if type(h) == "table" and #h > 0 and h[#h].min then
+            ahMin = h[#h].min
+        end
+        local rl = reg.realmLatest and reg.realmLatest[itemID]
+        if rl and rl.min and rl.min > 0 then
+            if (not ahMin) or ((rl.t or 0) >= ((h and #h > 0 and h[#h].t) or 0)) then
+                ahMin = rl.min
+            end
+        end
+        if ahMin and ahMin > 0 then
+            local net = math.floor(ahMin * 0.95)
+            if net > sellPrice then return net end
+        end
+    end
+    return sellPrice
+end
+
+-- Returns { avgGPH = copper/hr, sessions = n, avgMobEV = copper/kill, mobs = n } for a zone from AzMet (read-only)
+function Core.GetAzMetZoneIntel(zoneName)
+    if type(zoneName) ~= "string" or zoneName == "" then return nil end
+    local reg = getAzMetRegion()
+    if not reg then return nil end
+    local zNorm = Core.NormKey(zoneName)
+    local out = { avgGPH = nil, sessions = 0, topMobName = nil, topMobEV = 0 }
+
+    if type(reg.farmSessions) == "table" then
+        local sumGPH, nS = 0, 0
+        for _, s in ipairs(reg.farmSessions) do
+            if type(s) == "table" and Core.NormKey(s.zone or "") == zNorm and (s.gph or 0) > 0 then
+                sumGPH = sumGPH + s.gph
+                nS = nS + 1
+            end
+        end
+        if nS > 0 then
+            out.avgGPH = math.floor((sumGPH / nS) + 0.5)
+            out.sessions = nS
+        end
+    end
+
+    if type(reg.mobLoot) == "table" then
+        for mobName, rec in pairs(reg.mobLoot) do
+            if type(rec) == "table" and (rec.kills or 0) >= 3 and Core.NormKey(rec.zone or "") == zNorm then
+                local tot = tonumber(rec.coin) or 0
+                if type(rec.items) == "table" then
+                    for iid, qty in pairs(rec.items) do
+                        tot = tot + (Core.GetAzMetItemValue(iid) * (tonumber(qty) or 0))
+                    end
+                end
+                local ev = math.floor((tot / math.max(1, rec.kills)) + 0.5)
+                if ev > out.topMobEV then
+                    out.topMobEV = ev
+                    out.topMobName = mobName
+                end
+            end
+        end
+    end
+
+    if out.avgGPH or out.topMobEV > 0 then return out end
+    return nil
+end
+
+-- Returns { ratePerHr, curHourRate, totalMins } for a zone from VigilanceDB.traffic (read-only)
+function Core.GetVigilanceZoneTraffic(zoneName)
+    local vdb = _G.VigilanceDB
+    if type(vdb) ~= "table" or type(vdb.traffic) ~= "table" then return nil end
+    local zrec = vdb.traffic[zoneName]
+    if type(zrec) ~= "table" then
+        local targetNorm = Core.NormKey(zoneName)
+        for zn, rec in pairs(vdb.traffic) do
+            if Core.NormKey(zn) == targetNorm then zrec = rec; break end
+        end
+    end
+    if type(zrec) ~= "table" then return nil end
+
+    local totM, totE = 0, 0
+    for hr = 0, 23 do
+        local hb = zrec[hr] or zrec[tostring(hr)]
+        if type(hb) == "table" then
+            totM = totM + (tonumber(hb.m) or 0)
+            totE = totE + (tonumber(hb.e) or 0)
+        end
+    end
+    if totM <= 0 then return nil end
+    local curHr = (date and tonumber(date("%H"))) or 0
+    local curB = zrec[curHr] or zrec[tostring(curHr)]
+    local curRate = nil
+    if type(curB) == "table" and (tonumber(curB.m) or 0) >= 3 then
+        curRate = ((tonumber(curB.e) or 0) / math.max(1, tonumber(curB.m) or 1)) * 60
+    end
+    return {
+        ratePerHr = (totE / math.max(1, totM)) * 60,
+        curHourRate = curRate,
+        totalMins = totM,
+        totalEnemies = totE,
+    }
+end
+
+-- =========================================================================
+-- DATABASE INITIALIZATION
+-- =========================================================================
+function Core.InitDB()
+    if type(CadenceDB) ~= "table" then CadenceDB = {} end
+    local db = CadenceDB
+    db.schemaVersion = 1
+
+    if type(db.settings) ~= "table" then db.settings = {} end
+    local s = db.settings
+    if s.showMinimap == nil then s.showMinimap = true end
+    if type(s.minimapAngle) ~= "number" then s.minimapAngle = 173 end -- right underneath VIG (144) & AM (115)
+    if s.showFlightBar == nil then s.showFlightBar = true end
+    if s.showWidget == nil then s.showWidget = false end
+    if type(s.flightBarPos) ~= "table" then s.flightBarPos = { point = "TOP", x = 0, y = -72 } end
+    if type(s.widgetPos) ~= "table" then s.widgetPos = { point = "TOP", x = 0, y = -36 } end
+    if type(s.windowPos) ~= "table" then s.windowPos = { point = "CENTER", x = 0, y = 20 } end
+
+    if type(db.flightTimes) ~= "table" then db.flightTimes = {} end -- ["Origin>Dest"] = { sec = avg, n = count, last = ts }
+    if type(db.boatCycles) ~= "table" then db.boatCycles = {} end   -- [routeId] = { lastDock = ts, cycle = sec, n = count }
+    if type(db.zoneTime) ~= "table" then db.zoneTime = {} end       -- [zone] = { total = sec, active = sec, transit = sec, town = sec, xp = n, kills = n }
+    if type(db.sessions) ~= "table" then db.sessions = {} end       -- saved Cadence sessions (capped 150)
+    if type(db.chronicle) ~= "table" then db.chronicle = {} end     -- level-up milestones (capped 200)
+    if type(db.charState) ~= "table" then db.charState = {} end     -- [charKey] = { level, levelStartTs, levelActiveSec, lastZone }
+
+    local charKey = Core.GetPlayerKey()
+    if type(db.charState[charKey]) ~= "table" then
+        db.charState[charKey] = {
+            level = Core.GetPlayerLevel(),
+            levelStartTs = time(),
+            levelActiveSec = 0,
+            lastZone = Core.GetCurrentZone(),
+        }
+    end
+
+    CD.db = db
+    CD.settings = s
+    CD.charKey = charKey
+end
+
+-- =========================================================================
+-- BOOTSTRAP & SLASH COMMANDS (/cad, /cadence)
+-- =========================================================================
+local bootFrame = CreateFrame("Frame")
+bootFrame:RegisterEvent("ADDON_LOADED")
+bootFrame:SetScript("OnEvent", function(_, event, arg1)
+    if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
+        Core.InitDB()
+        CD.Notify("DB_READY")
+        print("|cff34d399[Cadence]|r v" .. CD.VERSION .. " loaded. Click |cff34d399CAD|r on minimap or /cad (zones · start · boat · help).")
+    end
+end)
+
+SLASH_CADENCE1 = "/cad"
+SLASH_CADENCE2 = "/cadence"
+SlashCmdList["CADENCE"] = function(msg)
+    local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    cmd = (cmd or ""):lower()
+    rest = rest or ""
+
+    if cmd == "" or cmd == "show" or cmd == "toggle" then
+        if CD.UI and CD.UI.Toggle then CD.UI.Toggle() end
+    elseif cmd == "zones" or cmd == "compass" then
+        if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("COMPASS", "ZONES") end
+    elseif cmd == "dungeons" or cmd == "dung" then
+        if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("COMPASS", "DUNGEONS") end
+    elseif cmd == "sessions" or cmd == "pace" or cmd == "xp" then
+        if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("SESSIONS") end
+    elseif cmd == "routes" or cmd == "flights" or cmd == "boats" then
+        if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("ROUTES") end
+    elseif cmd == "chronicle" or cmd == "log" or cmd == "time" then
+        if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("CHRONICLE") end
+    elseif cmd == "start" then
+        if CD.Tracker and CD.Tracker.StartSession then CD.Tracker.StartSession() end
+    elseif cmd == "stop" then
+        if CD.Tracker and CD.Tracker.StopSession then CD.Tracker.StopSession() end
+    elseif cmd == "boat" then
+        if CD.Tracker and CD.Tracker.MarkNearestBoatDocked then CD.Tracker.MarkNearestBoatDocked(rest) end
+    elseif cmd == "route" then
+        if rest == "" then
+            print("|cff34d399[Cadence]|r Usage: /cad route <zone or dungeon name>")
+        elseif CD.Travel and CD.Travel.PrintRouteTo then
+            CD.Travel.PrintRouteTo(rest)
+        end
+    elseif cmd == "widget" or cmd == "mini" or cmd == "hud" then
+        if CD.UI and CD.UI.ToggleWidget then CD.UI.ToggleWidget() end
+    elseif cmd == "minimap" then
+        if CD.settings then
+            CD.settings.showMinimap = not CD.settings.showMinimap
+            print("|cff34d399[Cadence]|r Minimap button: " .. (CD.settings.showMinimap and "SHOWN" or "HIDDEN"))
+            CD.Notify("MINIMAP_TOGGLE")
+        end
+    elseif cmd == "reset" then
+        if CD.settings then
+            CD.settings.flightBarPos = { point = "TOP", x = 0, y = -72 }
+            CD.settings.widgetPos = { point = "TOP", x = 0, y = -36 }
+            CD.settings.windowPos = { point = "CENTER", x = 0, y = 20 }
+            CD.settings.minimapAngle = 173
+            CD.Notify("POSITIONS_RESET")
+            print("|cff34d399[Cadence]|r Window, Widget, Flight Bar & Minimap positions reset.")
+        end
+    else
+        print("|cff34d399[Cadence]|r v" .. CD.VERSION .. " — Wayfinding, Route Timing & Leveling Pace:")
+        print("  /cad — toggle Cadence dashboard")
+        print("  /cad widget — toggle compact XP/hr + Gold/hr HUD widget")
+        print("  /cad zones | dungeons — open Level Compass (Direct vs. Hearth)")
+        print("  /cad route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
+        print("  /cad start | stop — start or save an XP/hr + G/hr + Tempo session")
+        print("  /cad boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")
+        print("  /cad routes | chronicle — open Flight/Boat Timers or Zone Time & Level Chronicle")
+        print("  /cad minimap | reset — toggle CAD minimap button or reset positions")
+    end
+end
