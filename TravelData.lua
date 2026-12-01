@@ -68,7 +68,7 @@ Travel.HUBS = {
 }
 
 -- =========================================================================
--- 2. TRANSIT EDGES (Bidirectional; overridden automatically by learned CadenceDB.flightTimes!)
+-- 2. TRANSIT EDGES (Bidirectional; overridden automatically by learned ChronometryDB.flightTimes!)
 -- kind: "FLIGHT", "TRAM", "BOAT", "ZEP", "RIDE" (RIDE scales by mount speed)
 -- =========================================================================
 Travel.EDGES = {
@@ -636,7 +636,7 @@ function Travel.GetCompassList(mode, onlyInRange)
             local zXPHr = (zRec and (zRec.active or 0) >= 120 and (zRec.xp or 0) > 0)
                 and math.floor((zRec.xp / (zRec.active / 3600)) + 0.5) or nil
             local azIntel = Core.GetAzMetZoneIntel(zKey)
-            -- Also blend Cadence's own saved session G/hr if AzMet has no farm session for this zone yet
+            -- Also blend Chronometry's own saved session G/hr if AzMet has no farm session for this zone yet
             local cadGPH, cadSessN = nil, 0
             if CD.db and type(CD.db.sessions) == "table" then
                 local zNorm = Core.NormKey(zKey)
@@ -656,7 +656,7 @@ function Travel.GetCompassList(mode, onlyInRange)
                 azIntel = azIntel or { sessions = 0, topMobEV = 0 }
                 azIntel.avgGPH = cadGPH
                 azIntel.sessions = cadSessN
-                azIntel.fromCadence = true
+                azIntel.fromChronometry = true
             end
             local vigTraffic = Core.GetVigilanceZoneTraffic(zKey)
             local paybackMin = Travel.CalcCommutePayback(route and route.bestSec or 0, curZoneXPHr, zXPHr)
@@ -706,12 +706,12 @@ function Travel.PrintRouteTo(query)
         if found then break end
     end
     if not found then
-        print("|cff34d399[Cadence]|r No zone or dungeon matched '" .. tostring(query) .. "'.")
+        print("|cff34d399[Chronometry]|r No zone or dungeon matched '" .. tostring(query) .. "'.")
         return
     end
     local r = Travel.CompareDirectVsHearth(found)
     if not r then return end
-    print(string.format("|cff34d399[Cadence Route -> %s (%d-%d)]|r", found.name, found.minLvl, found.maxLvl))
+    print(string.format("|cff34d399[Chronometry Route -> %s (%d-%d)]|r", found.name, found.minLvl, found.maxLvl))
     if r.directSec then
         local parts = {}
         for _, st in ipairs(r.directPath.steps) do

@@ -37,7 +37,7 @@ local bgPace = {
     coinCopper = 0,
 }
 
-local activeSession = nil      -- Explicit Start/Stop Cadence session (saved to CadenceDB.sessions)
+local activeSession = nil      -- Explicit Start/Stop Chronometry session (saved to ChronometryDB.sessions)
 
 -- Vendor/AH/Mail window state so we don't miscount AH/merchant gold transfers as grind loot
 local function isAtMoneyVendorUI()
@@ -182,7 +182,7 @@ local function finishActiveFlight()
                     dest = fl.dest,
                 }
             end
-            print(string.format("|cff34d399[Cadence]|r Flight calibrated: |cffffffff%s -> %s|r in |cff34d399%s|r",
+            print(string.format("|cff34d399[Chronometry]|r Flight calibrated: |cffffffff%s -> %s|r in |cff34d399%s|r",
                 fl.origin, fl.dest, Core.FormatDuration(elapsed)))
         end
     end
@@ -232,7 +232,7 @@ function Tracker.MarkBoatDocked(routeID)
         rec.lastDock = now
         rec.n = (rec.n or 0) + 1
     end
-    print(string.format("|cff34d399[Cadence]|r Boat timer calibrated: |cffffffff%s|r (cycle ~%s)",
+    print(string.format("|cff34d399[Chronometry]|r Boat timer calibrated: |cffffffff%s|r (cycle ~%s)",
         route.name, Core.FormatDuration(rec.cycle, true)))
     CD.Notify("DATA_UPDATED")
     return rec
@@ -268,7 +268,7 @@ function Tracker.MarkNearestBoatDocked(query)
             end
         end
     end
-    print("|cff34d399[Cadence]|r Not at a known dock. Stand at Menethil/Theramore/Auberdine/Booty Bay/Ratchet or pass a name (e.g. /cad boat theramore).")
+    print("|cff34d399[Chronometry]|r Not at a known dock. Stand at Menethil/Theramore/Auberdine/Booty Bay/Ratchet or pass a name (e.g. /chron boat theramore).")
     return nil
 end
 
@@ -316,7 +316,7 @@ local function checkAutoBoatCrossing(prevZone, newZone)
 end
 
 -- =========================================================================
--- 3. CADENCE EFFICIENCY SESSIONS (XP/hr + AzMet Projected G/hr + Tempo Split)
+-- 3. CHRONOMETRY EFFICIENCY SESSIONS (XP/hr + AzMet Projected G/hr + Tempo Split)
 -- =========================================================================
 function Tracker.IsSessionActive()
     return activeSession ~= nil
@@ -324,7 +324,7 @@ end
 
 function Tracker.StartSession(label)
     if activeSession then
-        print("|cff34d399[Cadence]|r Session already running in " .. tostring(activeSession.zone) .. ". Use /cad stop to save it.")
+        print("|cff34d399[Chronometry]|r Session already running in " .. tostring(activeSession.zone) .. ". Use /chron stop to save it.")
         return activeSession
     end
     local _, charName = Core.GetPlayerKey()
@@ -343,14 +343,14 @@ function Tracker.StartSession(label)
         coinCopper = 0,
         itemsCount = 0,
     }
-    print("|cff34d399[Cadence]|r Session STARTED in |cffffffff" .. activeSession.zone .. "|r (tracking XP/hr, Projected G/hr & Active/Transit/Town tempo).")
+    print("|cff34d399[Chronometry]|r Session STARTED in |cffffffff" .. activeSession.zone .. "|r (tracking XP/hr, Projected G/hr & Active/Transit/Town tempo).")
     CD.Notify("SESSION_CHANGED")
     return activeSession
 end
 
 function Tracker.StopSession()
     if not activeSession then
-        print("|cff34d399[Cadence]|r No active Cadence session to stop.")
+        print("|cff34d399[Chronometry]|r No active Chronometry session to stop.")
         return nil
     end
     local s = activeSession
@@ -390,10 +390,10 @@ function Tracker.StopSession()
         while #CD.db.sessions > 150 do
             table.remove(CD.db.sessions, 1)
         end
-        print(string.format("|cff34d399[Cadence]|r Session saved (%s · %s): |cff38bdf8%s XP/hr|r · |cffffd700%s/hr|r · %d%% Active (%d kills)",
+        print(string.format("|cff34d399[Chronometry]|r Session saved (%s · %s): |cff38bdf8%s XP/hr|r · |cffffd700%s/hr|r · %d%% Active (%d kills)",
             saved.zone, Core.FormatDuration(dur, true), Core.FormatXP(xpHr), Core.FormatGold(gph, true), actPct, saved.kills))
     else
-        print("|cff34d399[Cadence]|r Session stopped (under 20s — not saved).")
+        print("|cff34d399[Chronometry]|r Session stopped (under 20s — not saved).")
     end
 
     CD.Notify("SESSION_CHANGED")
@@ -706,7 +706,7 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
             cs.levelStartTs = now
             cs.levelActiveSec = 0
         end
-        print(string.format("|cff34d399[Cadence Chronicle]|r DING Level %d in %s! (Active at L%d: %s · %s XP/hr)",
+        print(string.format("|cff34d399[Chronometry Chronicle]|r DING Level %d in %s! (Active at L%d: %s · %s XP/hr)",
             newLvl, Core.GetCurrentZone(), newLvl - 1, Core.FormatDuration(activeSec, true), Core.FormatXP(avgXPHr)))
         CD.Notify("DATA_UPDATED")
     end

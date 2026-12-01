@@ -87,7 +87,7 @@ local function hideTooltip()
 end
 
 -- =========================================================================
--- 1. MINIMAP RING BUTTON ("CAD" UNDERNEATH "VIG" & "AM")
+-- 1. MINIMAP RING BUTTON ("CHR" UNDERNEATH "VIG" & "AM")
 -- =========================================================================
 local minimapBtn = nil
 
@@ -104,7 +104,7 @@ end
 local function ensureMinimapButton()
     if not Minimap then return end
     if not minimapBtn then
-        local b = CreateFrame("Button", "CadenceMinimapBtn", Minimap, "BackdropTemplate")
+        local b = CreateFrame("Button", "ChronometryMinimapBtn", Minimap, "BackdropTemplate")
         b:SetSize(28, 28)
         b:SetFrameStrata("MEDIUM")
         b:SetFrameLevel(8)
@@ -116,7 +116,7 @@ local function ensureMinimapButton()
         lbl:SetPoint("CENTER", 0, 0)
         lbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
         lbl:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
-        lbl:SetText("CAD")
+        lbl:SetText("CHR")
         b._label = lbl
 
         b:SetScript("OnClick", function(_, button)
@@ -157,7 +157,7 @@ local function ensureMinimapButton()
             local curZone = Core.GetCurrentZone()
             local zr = CD.db and CD.db.zoneTime and CD.db.zoneTime[curZone]
             GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-            GameTooltip:AddLine("Cadence  |cff64748bv" .. CD.VERSION .. "|r", 0.20, 0.85, 0.56)
+            GameTooltip:AddLine("Chronometry  |cff64748bv" .. CD.VERSION .. "|r", 0.20, 0.85, 0.56)
             GameTooltip:AddDoubleLine("Live Pace:",
                 string.format("%s XP/hr · %s/hr", Core.FormatXP(st.xpHr), Core.FormatGold(st.gph, true)),
                 0.85, 0.90, 0.95, 0.20, 0.85, 0.56)
@@ -177,7 +177,7 @@ local function ensureMinimapButton()
                     0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
             end
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Left-Click: Toggle Cadence Dashboard (/cad)", 0.85, 0.90, 0.95)
+            GameTooltip:AddLine("Left-Click: Toggle Chronometry Dashboard (/chron)", 0.85, 0.90, 0.95)
             GameTooltip:AddLine("Shift-Click: Toggle Compact XP/hr + G/hr Widget", 0.85, 0.90, 0.95)
             GameTooltip:AddLine("Right-Click: " .. (Tracker.IsSessionActive() and "Stop & Save Session" or "Start Efficiency Session"), 0.85, 0.90, 0.95)
             GameTooltip:AddLine("Drag: Move along minimap ring", 0.58, 0.64, 0.72)
@@ -201,7 +201,7 @@ local flightBar = nil
 
 local function buildFlightBar()
     if flightBar then return flightBar end
-    local f = CreateFrame("Frame", "CadenceFlightBar", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "ChronometryFlightBar", UIParent, "BackdropTemplate")
     f:SetSize(288, 30)
     local pos = (CD.settings and CD.settings.flightBarPos) or { point = "TOP", x = 0, y = -72 }
     f:SetPoint(pos.point or "TOP", UIParent, pos.point or "TOP", pos.x or 0, pos.y or -72)
@@ -281,7 +281,7 @@ local widgetFrame = nil
 
 local function buildWidgetFrame()
     if widgetFrame then return widgetFrame end
-    local w = CreateFrame("Button", "CadenceWidgetFrame", UIParent, "BackdropTemplate")
+    local w = CreateFrame("Button", "ChronometryWidgetFrame", UIParent, "BackdropTemplate")
     w:SetSize(214, 26)
     local pos = (CD.settings and CD.settings.widgetPos) or { point = "TOP", x = 0, y = -36 }
     w:SetPoint(pos.point or "TOP", UIParent, pos.point or "TOP", pos.x or 0, pos.y or -36)
@@ -330,7 +330,7 @@ local function buildWidgetFrame()
         self:SetBackdropBorderColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
         local st = Tracker.GetLiveStats()
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Cadence Widget  |cff64748b(" .. (st.isExplicit and "LIVE SESSION" or "AUTO PACE") .. ")|r", 0.20, 0.85, 0.56)
+        GameTooltip:AddLine("Chronometry Widget  |cff64748b(" .. (st.isExplicit and "LIVE SESSION" or "AUTO PACE") .. ")|r", 0.20, 0.85, 0.56)
         GameTooltip:AddDoubleLine("Zone:", st.zone .. " (" .. Core.FormatDuration(st.dur, true) .. ")", 0.75, 0.82, 0.90, 1, 1, 1)
         GameTooltip:AddDoubleLine("XP / Hour:", Core.FormatXP(st.xpHr) .. "/hr (" .. Core.FormatXP(st.xp) .. " total)", 0.75, 0.82, 0.90, 0.22, 0.74, 0.97)
         GameTooltip:AddDoubleLine("Projected Gold / Hr:", Core.FormatGold(st.gph, true) .. "/hr (" .. Core.FormatGold(st.lootCopper, true) .. " looted)", 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
@@ -339,8 +339,8 @@ local function buildWidgetFrame()
         end
         GameTooltip:AddDoubleLine("Tempo:", string.format("%d%% Active · %d%% Transit · %d%% Town", st.activePct, st.transitPct, st.townPct), 0.75, 0.82, 0.90, 0.96, 0.62, 0.04)
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Left-Click: Open Cadence · Right-Click: Start/Stop Session", 0.58, 0.64, 0.72)
-        GameTooltip:AddLine("Shift-Drag: Move widget · /cad widget to hide", 0.58, 0.64, 0.72)
+        GameTooltip:AddLine("Left-Click: Open Chronometry · Right-Click: Start/Stop Session", 0.58, 0.64, 0.72)
+        GameTooltip:AddLine("Shift-Drag: Move widget · /chron widget to hide", 0.58, 0.64, 0.72)
         GameTooltip:Show()
     end)
     w:SetScript("OnLeave", function(self)
@@ -376,11 +376,11 @@ function UI.ToggleWidget()
     CD.settings.showWidget = not CD.settings.showWidget
     refreshWidget()
     if mainFrame and mainFrame:IsShown() then UI.Refresh() end
-    print("|cff34d399[Cadence]|r Compact Widget Mode: " .. (CD.settings.showWidget and "ON (Shift-Drag to move)" or "OFF"))
+    print("|cff34d399[Chronometry]|r Compact Widget Mode: " .. (CD.settings.showWidget and "ON (Shift-Drag to move)" or "OFF"))
 end
 
 -- =========================================================================
--- 3. MAIN CADENCE DASHBOARD (4 TABS: COMPASS | SESSIONS | ROUTES | CHRONICLE)
+-- 3. MAIN CHRONOMETRY DASHBOARD (4 TABS: COMPASS | SESSIONS | ROUTES | CHRONICLE)
 -- =========================================================================
 local activeTab = "COMPASS"    -- COMPASS | SESSIONS | ROUTES | CHRONICLE
 local compassMode = "ZONES"    -- ZONES | DUNGEONS
@@ -518,7 +518,7 @@ end
 
 local function buildMainFrame()
     if mainFrame then return mainFrame end
-    local f = CreateFrame("Frame", "CadenceFrame", UIParent, "BackdropTemplate")
+    local f = CreateFrame("Frame", "ChronometryFrame", UIParent, "BackdropTemplate")
     f:SetSize(780, 500)
     local pos = (CD.settings and CD.settings.windowPos) or { point = "CENTER", x = 0, y = 20 }
     f:SetPoint(pos.point or "CENTER", UIParent, pos.point or "CENTER", pos.x or 0, pos.y or 20)
@@ -537,7 +537,7 @@ local function buildMainFrame()
         end
     end)
     styleBox(f, COLORS.bg, COLORS.emerald)
-    tinsert(UISpecialFrames, "CadenceFrame")
+    tinsert(UISpecialFrames, "ChronometryFrame")
 
     -- Header Bar
     local hdr = CreateFrame("Frame", nil, f, "BackdropTemplate")
@@ -550,7 +550,7 @@ local function buildMainFrame()
     title:SetPoint("LEFT", 12, 0)
     title:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
     title:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
-    title:SetText("CADENCE  |cff64748b// WAYFINDING, ROUTES & EFFICIENCY  v" .. CD.VERSION .. "|r")
+    title:SetText("CHRONOMETRY  |cff64748b// WAYFINDING, ROUTES & EFFICIENCY  v" .. CD.VERSION .. "|r")
 
     local closeBtn = makeButton(hdr, "×", 22, 20, function() f:Hide() end)
     closeBtn:SetPoint("RIGHT", -6, 0)
@@ -686,7 +686,7 @@ local function buildMainFrame()
     local kpi2 = makeKPICard(pSess, "PROJECTED GOLD / HR", COLORS.gold)
     kpi2:SetSize(kpiW, 56)
     kpi2:SetPoint("LEFT", kpi1, "RIGHT", 8, 0)
-    local kpi3 = makeKPICard(pSess, "CADENCE TEMPO", COLORS.emerald)
+    local kpi3 = makeKPICard(pSess, "CHRONOMETRY TEMPO", COLORS.emerald)
     kpi3:SetSize(kpiW, 56)
     kpi3:SetPoint("LEFT", kpi2, "RIGHT", 8, 0)
     local kpi4 = makeKPICard(pSess, "RESTED & KILLS TO DING", COLORS.amber)
@@ -727,7 +727,7 @@ local function buildMainFrame()
     sTitle:SetPoint("TOPLEFT", 2, -96)
     sTitle:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     sTitle:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
-    sTitle:SetText("SAVED EFFICIENCY SESSIONS (START/STOP VIA HEADER OR /CAD START)")
+    sTitle:SetText("SAVED EFFICIENCY SESSIONS (START/STOP VIA HEADER OR /CHRON START)")
 
     local sScroll = CreateFrame("ScrollFrame", nil, pSess, "UIPanelScrollFrameTemplate")
     sScroll:SetPoint("TOPLEFT", 0, -112)
@@ -779,7 +779,7 @@ local function buildMainFrame()
     local fEmpty = pRoutes:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     fEmpty:SetPoint("CENTER", fScroll, "CENTER", 0, 0)
     fEmpty:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
-    fEmpty:SetText("No flight paths measured yet. Take any Flight Master route — Cadence times it automatically!")
+    fEmpty:SetText("No flight paths measured yet. Take any Flight Master route — Chronometry times it automatically!")
     pRoutes._fEmpty = fEmpty
 
     -- =====================================================================
@@ -1265,7 +1265,7 @@ function UI.OpenTab(tabId, subMode)
     UI.Refresh()
 end
 
--- Periodic 2s UI refresh ONLY while the Cadence dashboard or Widget is visible (zero idle overhead!)
+-- Periodic 2s UI refresh ONLY while the Chronometry dashboard or Widget is visible (zero idle overhead!)
 local uiTicker = nil
 local function ensureUITicker()
     if uiTicker or not C_Timer or not C_Timer.NewTicker then return end

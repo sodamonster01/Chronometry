@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.1.0"
+CD.VERSION = "0.1.1"
 CD.Core = {}
 local Core = CD.Core
 
@@ -299,8 +299,8 @@ end
 -- DATABASE INITIALIZATION
 -- =========================================================================
 function Core.InitDB()
-    if type(CadenceDB) ~= "table" then CadenceDB = {} end
-    local db = CadenceDB
+    if type(ChronometryDB) ~= "table" then ChronometryDB = {} end
+    local db = ChronometryDB
     db.schemaVersion = 1
 
     if type(db.settings) ~= "table" then db.settings = {} end
@@ -316,7 +316,7 @@ function Core.InitDB()
     if type(db.flightTimes) ~= "table" then db.flightTimes = {} end -- ["Origin>Dest"] = { sec = avg, n = count, last = ts }
     if type(db.boatCycles) ~= "table" then db.boatCycles = {} end   -- [routeId] = { lastDock = ts, cycle = sec, n = count }
     if type(db.zoneTime) ~= "table" then db.zoneTime = {} end       -- [zone] = { total = sec, active = sec, transit = sec, town = sec, xp = n, kills = n }
-    if type(db.sessions) ~= "table" then db.sessions = {} end       -- saved Cadence sessions (capped 150)
+    if type(db.sessions) ~= "table" then db.sessions = {} end       -- saved Chronometry sessions (capped 150)
     if type(db.chronicle) ~= "table" then db.chronicle = {} end     -- level-up milestones (capped 200)
     if type(db.charState) ~= "table" then db.charState = {} end     -- [charKey] = { level, levelStartTs, levelActiveSec, lastZone }
 
@@ -336,7 +336,7 @@ function Core.InitDB()
 end
 
 -- =========================================================================
--- BOOTSTRAP & SLASH COMMANDS (/cad, /cadence)
+-- BOOTSTRAP & SLASH COMMANDS (/chron, /chronometry)
 -- =========================================================================
 local bootFrame = CreateFrame("Frame")
 bootFrame:RegisterEvent("ADDON_LOADED")
@@ -344,13 +344,13 @@ bootFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         Core.InitDB()
         CD.Notify("DB_READY")
-        print("|cff34d399[Cadence]|r v" .. CD.VERSION .. " loaded. Click |cff34d399CAD|r on minimap or /cad (zones · start · boat · help).")
+        print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " loaded. Click |cff34d399CHR|r on minimap or /chron (zones · start · boat · help).")
     end
 end)
 
-SLASH_CADENCE1 = "/cad"
-SLASH_CADENCE2 = "/cadence"
-SlashCmdList["CADENCE"] = function(msg)
+SLASH_CHRONOMETRY1 = "/chron"
+SLASH_CHRONOMETRY2 = "/chronometry"
+SlashCmdList["CHRONOMETRY"] = function(msg)
     local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
     cmd = (cmd or ""):lower()
     rest = rest or ""
@@ -375,7 +375,7 @@ SlashCmdList["CADENCE"] = function(msg)
         if CD.Tracker and CD.Tracker.MarkNearestBoatDocked then CD.Tracker.MarkNearestBoatDocked(rest) end
     elseif cmd == "route" then
         if rest == "" then
-            print("|cff34d399[Cadence]|r Usage: /cad route <zone or dungeon name>")
+            print("|cff34d399[Chronometry]|r Usage: /chron route <zone or dungeon name>")
         elseif CD.Travel and CD.Travel.PrintRouteTo then
             CD.Travel.PrintRouteTo(rest)
         end
@@ -384,7 +384,7 @@ SlashCmdList["CADENCE"] = function(msg)
     elseif cmd == "minimap" then
         if CD.settings then
             CD.settings.showMinimap = not CD.settings.showMinimap
-            print("|cff34d399[Cadence]|r Minimap button: " .. (CD.settings.showMinimap and "SHOWN" or "HIDDEN"))
+            print("|cff34d399[Chronometry]|r Minimap button: " .. (CD.settings.showMinimap and "SHOWN" or "HIDDEN"))
             CD.Notify("MINIMAP_TOGGLE")
         end
     elseif cmd == "reset" then
@@ -394,17 +394,17 @@ SlashCmdList["CADENCE"] = function(msg)
             CD.settings.windowPos = { point = "CENTER", x = 0, y = 20 }
             CD.settings.minimapAngle = 173
             CD.Notify("POSITIONS_RESET")
-            print("|cff34d399[Cadence]|r Window, Widget, Flight Bar & Minimap positions reset.")
+            print("|cff34d399[Chronometry]|r Window, Widget, Flight Bar & Minimap positions reset.")
         end
     else
-        print("|cff34d399[Cadence]|r v" .. CD.VERSION .. " — Wayfinding, Route Timing & Leveling Pace:")
-        print("  /cad — toggle Cadence dashboard")
-        print("  /cad widget — toggle compact XP/hr + Gold/hr HUD widget")
-        print("  /cad zones | dungeons — open Level Compass (Direct vs. Hearth)")
-        print("  /cad route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
-        print("  /cad start | stop — start or save an XP/hr + G/hr + Tempo session")
-        print("  /cad boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")
-        print("  /cad routes | chronicle — open Flight/Boat Timers or Zone Time & Level Chronicle")
-        print("  /cad minimap | reset — toggle CAD minimap button or reset positions")
+        print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " — Wayfinding, Route Timing & Leveling Pace:")
+        print("  /chron — toggle Chronometry dashboard")
+        print("  /chron widget — toggle compact XP/hr + Gold/hr HUD widget")
+        print("  /chron zones | dungeons — open Level Compass (Direct vs. Hearth)")
+        print("  /chron route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
+        print("  /chron start | stop — start or save an XP/hr + G/hr + Tempo session")
+        print("  /chron boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")
+        print("  /chron routes | chronicle — open Flight/Boat Timers or Zone Time & Level Chronicle")
+        print("  /chron minimap | reset — toggle CHR minimap button or reset positions")
     end
 end
