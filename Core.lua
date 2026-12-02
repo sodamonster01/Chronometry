@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.2.0"
+CD.VERSION = "0.2.1"
 CD.Core = {}
 local Core = CD.Core
 

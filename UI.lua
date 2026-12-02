@@ -104,13 +104,39 @@ end
 local function ensureMinimapButton()
     if not Minimap then return end
     if not minimapBtn then
-        local b = CreateFrame("Button", "ChronometryMinimapBtn", Minimap, "BackdropTemplate")
-        b:SetSize(28, 28)
+        local b = CreateFrame("Button", "ChronometryMinimapBtn", Minimap)
+        b:SetSize(30, 30)
         b:SetFrameStrata("MEDIUM")
         b:SetFrameLevel(8)
         b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         b:RegisterForDrag("LeftButton")
-        styleBox(b, { 0.04, 0.09, 0.08, 0.96 }, COLORS.emerald)
+
+        local ringTex = b:CreateTexture(nil, "BACKGROUND")
+        ringTex:SetSize(30, 30)
+        ringTex:SetPoint("CENTER", 0, 0)
+        ringTex:SetTexture("Interface\\Buttons\\WHITE8X8")
+        ringTex:SetVertexColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 0.95)
+        if b.CreateMaskTexture then
+            local ringMask = b:CreateMaskTexture()
+            ringMask:SetAllPoints(ringTex)
+            ringMask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            ringTex:AddMaskTexture(ringMask)
+        end
+        b._ring = ringTex
+
+        local bgTex = b:CreateTexture(nil, "BORDER")
+        bgTex:SetSize(26, 26)
+        bgTex:SetPoint("CENTER", 0, 0)
+        bgTex:SetTexture("Interface\\Buttons\\WHITE8X8")
+        bgTex:SetVertexColor(0.04, 0.09, 0.08, 0.96)
+        if b.CreateMaskTexture then
+            local bgMask = b:CreateMaskTexture()
+            bgMask:SetAllPoints(bgTex)
+            bgMask:SetTexture("Interface\\CHARACTERFRAME\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+            bgTex:AddMaskTexture(bgMask)
+        end
+
+        b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
 
         local lbl = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         lbl:SetPoint("CENTER", 0, 0)
@@ -151,7 +177,7 @@ local function ensureMinimapButton()
         end)
 
         b:SetScript("OnEnter", function(self)
-            self:SetBackdropBorderColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+            if self._ring then self._ring:SetVertexColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1) end
             local st = Tracker.GetLiveStats()
             local hCD, hReady = Core.GetHearthstoneCooldown()
             local curZone = Core.GetCurrentZone()
@@ -184,7 +210,7 @@ local function ensureMinimapButton()
             GameTooltip:Show()
         end)
         b:SetScript("OnLeave", function(self)
-            self:SetBackdropBorderColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            if self._ring then self._ring:SetVertexColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 0.95) end
             GameTooltip:Hide()
         end)
         minimapBtn = b
