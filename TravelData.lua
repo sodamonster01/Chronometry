@@ -398,23 +398,124 @@ function Travel.GetRideMultiplier()
     else return 1.45 end
 end
 
--- =========================================================================
--- 7. DIJKSTRA SHORTEST-PATH ROUTER (Self-Calibrating with Learned Flight Times)
--- =========================================================================
-function Travel.ComputeShortestPath(startHub, endHub, faction)
-    if not startHub or not endHub then return nil end
-    if startHub == endHub then
-        return { totalSec = 0, steps = {}, calibrated = true }
+-- Real travel speed in yards/sec (base foot = 7.0 yd/s, 60% mount = 11.2 yd/s, 100% epic = 14.0 yd/s)
+function Travel.GetTravelSpeedYardsPerSec()
+    if GetUnitSpeed then
+        local cur = Core.SafeCall(GetUnitSpeed, "player")
+        if type(cur) == "number" and cur >= 6.8 then
+            return cur
+        end
     end
-    faction = faction or Core.GetPlayerFaction()
-    local facCode = (faction == "Horde") and "H" or "A"
-    local rideMult = Travel.GetRideMultiplier()
+    if IsMounted and Core.SafeCall(IsMounted) then
+        return (Core.GetPlayerLevel() >= 60) and 14.0 or 11.2
+    end
+    local lvl = Core.GetPlayerLevel()
+    if lvl >= 60 then return 14.0
+    elseif lvl >= 40 then return 11.2
+    else return 7.0 end
+end
 
-    -- Build adjacency list filtered by player faction
+-- =========================================================================
+-- 6B. PER-CHARACTER DISCOVERED FLIGHT MASTER HELPERS
+-- =========================================================================
+function Travel.GetDiscoveredFPMap()
+    if not CD.db or type(CD.db.discoveredFPs) ~= "table" or not CD.charKey then return nil, 0 end
+    local rec = CD.db.discoveredFPs[CD.charKey]
+    if type(rec) ~= "table" then return nil, 0 end
+    local cnt = 0
+    for _ in pairs(rec) do cnt = cnt + 1 end
+    return rec, cnt
+end
+
+function Travel.HasDiscoveredFP(hubID)
+    if not hubID then return true end
+    local rec, cnt = Travel.GetDiscoveredFPMap()
+    if cnt <= 0 then return true end -- not yet scanned on this character; don't falsely warn
+    return rec[hubID] == true
+end
+
+function Travel.GetDiscoveredFPSummary()
+    local fac = Core.GetPlayerFaction()
+    local facCode = (fac == "Horde") and "H" or "A"
+    local rec, cnt = Travel.GetDiscoveredFPMap()
+    local totalAvail = 0
+    local missing = {}
+    local unlocked = {}
+    for hubID, h in pairs(Travel.HUBS) do
+        if h.fac == "N" or h.fac == facCode then
+            totalAvail = totalAvail + 1
+            if rec and rec[hubID] then
+                table.insert(unlocked, h.name .. " (" .. h.zone .. ")")
+            else
+                table.insert(missing, { id = hubID, name = h.name, zone = h.zone, cont = h.cont })
+            end
+        end
+    end
+    table.sort(unlocked)
+    table.sort(missing, function(a, b) return a.name < b.name end)
+    return {
+        scanned = (cnt > 0),
+        unlockedCount = cnt,
+        totalCount = totalAvail,
+        unlocked = unlocked,
+        missing = missing,
+    }
+end
+
+function Travel.PrintDiscoveredFPs()
+    local sm = Travel.GetDiscoveredFPSummary()
+    local _, charName = Core.GetPlayerKey()
+    if not sm.scanned then
+        print("|cff34d399[Chronometry]|r Open any Flight Master on " .. charName .. " once to record your unlocked Flight Paths.")
+        return
+    end
+    print(string.format("|cff34d399[Chronometry Flight Masters — %s]|r %d / %d unlocked", charName, sm.unlockedCount, sm.totalCount))
+    if #sm.missing > 0 then
+        local names = {}
+        for i = 1, math.min(10, #sm.missing) do
+            table.insert(names, sm.missing[i].name .. " (" .. sm.missing[i].zone .. ")")
+        end
+        local extra = (#sm.missing > 10) and (" +" .. (#sm.missing - 10) .. " more") or ""
+        print("  |cfff59e0bMissing:|r " .. table.concat(names, ", ") .. extra)
+    else
+        print("  |cff34d399All faction Flight Masters unlocked!|r")
+    end
+end
+
+-- Map boat/tram/zeppelin edge pairs -> BOAT_ROUTES id + crossing seconds
+local EDGE_TO_BOAT = {
+    ["MENETHIL|THERAMORE"]   = { id = "MENETHIL_THERAMORE", crossSec = 75 },
+    ["THERAMORE|MENETHIL"]   = { id = "MENETHIL_THERAMORE", crossSec = 75 },
+    ["MENETHIL|AUBERDINE"]   = { id = "MENETHIL_AUBERDINE", crossSec = 80 },
+    ["AUBERDINE|MENETHIL"]   = { id = "MENETHIL_AUBERDINE", crossSec = 80 },
+    ["BOOTY_BAY|RATCHET"]    = { id = "BOOTYBAY_RATCHET",   crossSec = 80 },
+    ["RATCHET|BOOTY_BAY"]    = { id = "BOOTYBAY_RATCHET",   crossSec = 80 },
+    ["AUBERDINE|RUTHERAN"]   = { id = "AUBERDINE_RUTHERAN", crossSec = 45 },
+    ["RUTHERAN|AUBERDINE"]   = { id = "AUBERDINE_RUTHERAN", crossSec = 45 },
+    ["STORMWIND|IRONFORGE"]  = { id = "SW_IF_TRAM",         crossSec = 45 },
+    ["IRONFORGE|STORMWIND"]  = { id = "SW_IF_TRAM",         crossSec = 45 },
+    ["ORGRIMMAR|UNDERCITY"]  = { id = "ORG_UC_ZEP",         crossSec = 75 },
+    ["UNDERCITY|ORGRIMMAR"]  = { id = "ORG_UC_ZEP",         crossSec = 75 },
+    ["ORGRIMMAR|GROMGOL"]    = { id = "ORG_GG_ZEP",         crossSec = 80 },
+    ["GROMGOL|ORGRIMMAR"]    = { id = "ORG_GG_ZEP",         crossSec = 80 },
+    ["UNDERCITY|GROMGOL"]    = { id = "UC_GG_ZEP",          crossSec = 80 },
+    ["GROMGOL|UNDERCITY"]    = { id = "UC_GG_ZEP",          crossSec = 80 },
+}
+
+-- =========================================================================
+-- 7. DIJKSTRA SHORTEST-PATH ROUTER (FP-Aware + Live Boat Wait + Learned Flights)
+-- =========================================================================
+local function runDijkstra(startHub, endHub, facCode, rideMult, discoveredMap)
     local adj = {}
     local function addEdge(u, v, baseSec, kind)
+        if kind == "FLIGHT" and discoveredMap then
+            if (not discoveredMap[u]) or (not discoveredMap[v]) then
+                return
+            end
+        end
         local sec = baseSec
         local cal = false
+        local boatInfo = nil
         if kind == "FLIGHT" then
             local learned, isCal = Travel.GetLearnedFlightSeconds(u, v)
             if learned then
@@ -423,9 +524,20 @@ function Travel.ComputeShortestPath(startHub, endHub, faction)
             end
         elseif kind == "RIDE" then
             sec = math.floor(baseSec * rideMult + 0.5)
+        elseif kind == "BOAT" or kind == "ZEP" or kind == "TRAM" then
+            local bMeta = EDGE_TO_BOAT[u .. "|" .. v]
+            if bMeta and CD.Tracker and CD.Tracker.GetBoatCountdown then
+                local cd = CD.Tracker.GetBoatCountdown(bMeta.id)
+                if cd and cd.calibrated and cd.etaSec ~= nil then
+                    local wait = cd.atDock and 10 or cd.etaSec
+                    sec = math.floor(wait + bMeta.crossSec + 0.5)
+                    cal = true
+                    boatInfo = { id = bMeta.id, etaSec = cd.etaSec, atDock = cd.atDock }
+                end
+            end
         end
         if not adj[u] then adj[u] = {} end
-        table.insert(adj[u], { to = v, sec = sec, kind = kind, cal = cal })
+        table.insert(adj[u], { to = v, sec = sec, kind = kind, cal = cal, boatInfo = boatInfo })
     end
 
     for _, e in ipairs(Travel.EDGES) do
@@ -458,7 +570,7 @@ function Travel.ComputeShortestPath(startHub, endHub, faction)
                     local nd = bestD + edge.sec
                     if nd < (dist[v] or math.huge) then
                         dist[v] = nd
-                        prev[v] = { from = bestU, sec = edge.sec, kind = edge.kind, cal = edge.cal }
+                        prev[v] = { from = bestU, sec = edge.sec, kind = edge.kind, cal = edge.cal, boatInfo = edge.boatInfo }
                     end
                 end
             end
@@ -479,9 +591,12 @@ function Travel.ComputeShortestPath(startHub, endHub, faction)
             to = cur,
             fromName = Travel.HUBS[p.from] and Travel.HUBS[p.from].name or p.from,
             toName = Travel.HUBS[cur] and Travel.HUBS[cur].name or cur,
+            fromZone = Travel.HUBS[p.from] and Travel.HUBS[p.from].zone or nil,
+            toZone = Travel.HUBS[cur] and Travel.HUBS[cur].zone or nil,
             sec = p.sec,
             kind = p.kind,
             cal = p.cal,
+            boatInfo = p.boatInfo,
         })
         cur = p.from
     end
@@ -496,6 +611,407 @@ function Travel.ComputeShortestPath(startHub, endHub, faction)
         steps = steps,
         calibrated = anyCal,
     }
+end
+
+function Travel.ComputeShortestPath(startHub, endHub, faction)
+    if not startHub or not endHub then return nil end
+    if startHub == endHub then
+        return { totalSec = 0, steps = {}, calibrated = true, missingFPs = {} }
+    end
+    faction = faction or Core.GetPlayerFaction()
+    local facCode = (faction == "Horde") and "H" or "A"
+    local rideMult = Travel.GetRideMultiplier()
+
+    local discMap, discCnt = Travel.GetDiscoveredFPMap()
+    local res = nil
+    local usedFallback = false
+    if discCnt > 0 then
+        res = runDijkstra(startHub, endHub, facCode, rideMult, discMap)
+    end
+    if not res then
+        res = runDijkstra(startHub, endHub, facCode, rideMult, nil)
+        usedFallback = (discCnt > 0)
+    end
+    if not res then return nil end
+
+    local missingFPs = {}
+    if discCnt > 0 and usedFallback then
+        local seenM = {}
+        for _, st in ipairs(res.steps) do
+            if st.kind == "FLIGHT" then
+                if st.to and (not discMap[st.to]) and (not seenM[st.to]) then
+                    seenM[st.to] = true
+                    table.insert(missingFPs, st.toName or st.to)
+                end
+                if st.from and (not discMap[st.from]) and (not seenM[st.from]) then
+                    seenM[st.from] = true
+                    table.insert(missingFPs, st.fromName or st.from)
+                end
+            end
+        end
+    end
+    res.missingFPs = missingFPs
+    return res
+end
+
+-- =========================================================================
+-- 7B. VIGILANCE -> CHRONOMETRY PATH DANGER SYNERGY (Zero Hard Dependency)
+-- =========================================================================
+function Travel.EvaluatePathDanger(steps, destZone)
+    local zonesToCheck = {}
+    local seenZ = {}
+    local function addZ(zn, isGround)
+        if type(zn) ~= "string" or zn == "" then return end
+        local k = Core.NormKey(zn)
+        if k == "" then return end
+        if not seenZ[k] then
+            seenZ[k] = { name = zn, ground = isGround and true or false }
+            table.insert(zonesToCheck, seenZ[k])
+        elseif isGround then
+            seenZ[k].ground = true
+        end
+    end
+
+    for _, st in ipairs(steps or {}) do
+        local isGround = (st.kind == "RIDE" or st.kind == "BOAT" or st.kind == "ZEP")
+        if isGround then
+            addZ(st.fromZone, true)
+            addZ(st.toZone, true)
+        end
+    end
+    addZ(destZone, true)
+
+    local maxRate = 0
+    local totalRivals = 0
+    local hotZones = {}
+    local anyData = false
+
+    for _, z in ipairs(zonesToCheck) do
+        local tr = Core.GetVigilanceZoneTraffic(z.name)
+        local riv = Core.GetVigilanceZoneRivals and Core.GetVigilanceZoneRivals(z.name) or 0
+        totalRivals = totalRivals + riv
+        if tr and (tr.totalMins or 0) >= 3 then
+            anyData = true
+            local rate = tr.curHourRate or tr.ratePerHr or 0
+            if rate > maxRate then maxRate = rate end
+            if rate >= 1 or riv > 0 then
+                table.insert(hotZones, { zone = z.name, rate = rate, mins = tr.totalMins or 0, rivals = riv })
+            end
+        elseif riv > 0 then
+            anyData = true
+            table.insert(hotZones, { zone = z.name, rate = 0, mins = 0, rivals = riv })
+        end
+    end
+
+    if not anyData then return nil end
+    table.sort(hotZones, function(a, b)
+        if a.rate ~= b.rate then return a.rate > b.rate end
+        return a.rivals > b.rivals
+    end)
+
+    local level = (maxRate >= 4 or totalRivals >= 2) and "HOT"
+        or ((maxRate >= 1 or totalRivals >= 1) and "ACTIVE" or "QUIET")
+    local summaryParts = {}
+    for i = 1, math.min(2, #hotZones) do
+        local hz = hotZones[i]
+        if hz.rate > 0 then
+            table.insert(summaryParts, string.format("%s (%.1f/h)", hz.zone, hz.rate))
+        else
+            table.insert(summaryParts, string.format("%s (%d Rival)", hz.zone, hz.rivals))
+        end
+    end
+
+    return {
+        level = level,
+        maxRate = maxRate,
+        rivals = totalRivals,
+        hotZones = hotZones,
+        summary = (#summaryParts > 0) and table.concat(summaryParts, ", ") or "Quiet route",
+    }
+end
+
+-- =========================================================================
+-- 7C. WORLD MAP PIN (CTRL+CLICK) AUTO-ROUTING + WALK/MOUNT SPEED ENGINE
+-- =========================================================================
+-- Approximate Classic zone map dimensions in yards (width, height) for accurate coordinate->yard conversion
+local ZONE_YARDS = {
+    ["elwynn forest"]        = { 3470, 2314 },
+    ["dun morogh"]           = { 4925, 3283 },
+    ["westfall"]             = { 3500, 2333 },
+    ["loch modan"]           = { 2758, 1839 },
+    ["darkshore"]            = { 6550, 4366 },
+    ["the barrens"]          = { 10133, 6756 },
+    ["redridge mountains"]   = { 2170, 1447 },
+    ["stonetalon mountains"] = { 4883, 3256 },
+    ["ashenvale"]            = { 5766, 3844 },
+    ["duskwood"]             = { 2700, 1800 },
+    ["wetlands"]             = { 4135, 2756 },
+    ["hillsbrad foothills"]  = { 3200, 2133 },
+    ["thousand needles"]     = { 4400, 2933 },
+    ["desolace"]             = { 4496, 2997 },
+    ["arathi highlands"]     = { 3600, 2400 },
+    ["stranglethorn vale"]   = { 6381, 4254 },
+    ["dustwallow marsh"]     = { 5250, 3500 },
+    ["alterac mountains"]    = { 2800, 1867 },
+    ["badlands"]             = { 2487, 1658 },
+    ["swamp of sorrows"]     = { 2293, 1529 },
+    ["feralas"]              = { 6950, 4633 },
+    ["the hinterlands"]      = { 3850, 2567 },
+    ["tanaris"]              = { 6900, 4600 },
+    ["searing gorge"]        = { 2231, 1487 },
+    ["azshara"]              = { 5070, 3380 },
+    ["blasted lands"]        = { 3350, 2233 },
+    ["felwood"]              = { 5750, 3833 },
+    ["un goro crater"]       = { 3700, 2467 },
+    ["burning steppes"]      = { 2929, 1953 },
+    ["western plaguelands"]  = { 4300, 2867 },
+    ["eastern plaguelands"]  = { 3870, 2580 },
+    ["winterspring"]         = { 7100, 4733 },
+    ["silithus"]             = { 3483, 2322 },
+    ["tirisfal glades"]      = { 4518, 3012 },
+    ["silverpine forest"]    = { 4200, 2800 },
+    ["durotar"]              = { 5287, 3525 },
+    ["mulgore"]              = { 5137, 3425 },
+    ["teldrassil"]           = { 5091, 3394 },
+}
+
+-- Normalized (x, y) flight master coordinates inside each hub's home zone (0..1)
+local HUB_COORDS = {
+    STORMWIND       = { 0.66, 0.62 },
+    IRONFORGE       = { 0.55, 0.48 },
+    THELSAMAR       = { 0.34, 0.51 },
+    MENETHIL        = { 0.09, 0.59 },
+    REFUGE_POINTE   = { 0.46, 0.46 },
+    SOUTHSHORE      = { 0.49, 0.52 },
+    AERIE_PEAK      = { 0.11, 0.46 },
+    CHILLWIND       = { 0.43, 0.85 },
+    LIGHTS_HOPE     = { 0.81, 0.59 },
+    SENTINEL_HILL   = { 0.56, 0.52 },
+    LAKESHIRE       = { 0.30, 0.59 },
+    DARKSHIRE       = { 0.77, 0.44 },
+    BOOTY_BAY       = { 0.27, 0.77 },
+    NETHERGARDE     = { 0.65, 0.24 },
+    THORIUM_POINT   = { 0.38, 0.30 },
+    MORGANS_VIGIL   = { 0.84, 0.68 },
+    UNDERCITY       = { 0.63, 0.48 },
+    SEPULCHER       = { 0.45, 0.42 },
+    TARREN_MILL     = { 0.60, 0.19 },
+    HAMMERFALL      = { 0.73, 0.32 },
+    REVANTUSK       = { 0.81, 0.81 },
+    KARGATH         = { 0.04, 0.45 },
+    FLAME_CREST     = { 0.65, 0.24 },
+    STONARD         = { 0.46, 0.54 },
+    GROMGOL         = { 0.32, 0.29 },
+    RUTHERAN        = { 0.58, 0.94 },
+    AUBERDINE       = { 0.36, 0.45 },
+    ASTRANAAR       = { 0.34, 0.48 },
+    TALONBRANCH     = { 0.62, 0.24 },
+    EVERLOOK        = { 0.62, 0.36 },
+    STONETALON_A    = { 0.36, 0.07 },
+    NIJEL_POINT     = { 0.64, 0.10 },
+    THERAMORE       = { 0.67, 0.51 },
+    RATCHET         = { 0.63, 0.37 },
+    FEATHERMOON     = { 0.30, 0.43 },
+    THALANAAR       = { 0.89, 0.46 },
+    GADGETZAN       = { 0.51, 0.29 },
+    MARSHALS_REFUGE = { 0.45, 0.06 },
+    CENARION_HOLD   = { 0.50, 0.34 },
+    AZSHARA_A       = { 0.12, 0.77 },
+    ORGRIMMAR       = { 0.45, 0.64 },
+    CROSSROADS      = { 0.51, 0.30 },
+    THUNDER_BLUFF   = { 0.47, 0.50 },
+    CAMP_TAURAJO    = { 0.44, 0.59 },
+    FREEWIND        = { 0.45, 0.49 },
+    SPLINTERTREE    = { 0.73, 0.61 },
+    SUN_ROCK        = { 0.45, 0.59 },
+    SHADOWPREY      = { 0.21, 0.74 },
+    BRACKENWALL     = { 0.35, 0.31 },
+    CAMP_MOJACHE    = { 0.75, 0.44 },
+    BLOODVENOM      = { 0.34, 0.54 },
+    VALORMOK        = { 0.22, 0.49 },
+}
+
+local function estimateZoneRideSeconds(zoneName, x1, y1, x2, y2, speedYdPerSec)
+    local dims = ZONE_YARDS[Core.NormKey(zoneName or "")] or { 3800, 2533 }
+    local dx = (x2 - x1) * dims[1]
+    local dy = (y2 - y1) * dims[2]
+    local distYards = math.sqrt((dx * dx) + (dy * dy))
+    -- 1.18x road/terrain curvature factor so ETAs match real Classic rides
+    local effYards = distYards * 1.18
+    local spd = math.max(5.0, tonumber(speedYdPerSec) or Travel.GetTravelSpeedYardsPerSec())
+    return math.floor((effYards / spd) + 0.5), math.floor(distYards + 0.5)
+end
+
+function Travel.GetActiveMapPin()
+    if not C_Map or not C_Map.HasUserWaypoint or not C_Map.GetUserWaypoint then return nil end
+    local has = Core.SafeCall(C_Map.HasUserWaypoint)
+    if not has then return nil end
+    local ok, pt = pcall(C_Map.GetUserWaypoint)
+    if not ok or type(pt) ~= "table" or not pt.uiMapID or type(pt.position) ~= "table" then return nil end
+    local x, y = tonumber(pt.position.x), tonumber(pt.position.y)
+    if not x or not y then return nil end
+    local zoneName = "Pinned Location"
+    if C_Map.GetMapInfo then
+        local okI, info = pcall(C_Map.GetMapInfo, pt.uiMapID)
+        if okI and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
+            zoneName = info.name
+        end
+    end
+    return {
+        mapID = pt.uiMapID,
+        x = x,
+        y = y,
+        zone = zoneName,
+    }
+end
+
+function Travel.ComputeMapPinRoute()
+    local pin = Travel.GetActiveMapPin()
+    if not pin then return nil end
+    local faction = Core.GetPlayerFaction()
+    local curZone = Core.GetCurrentZone()
+    local curSub = Core.GetCurrentSubZone()
+    local curHub = Travel.ResolveHub(curSub, faction) or Travel.ResolveHub(curZone, faction)
+    local bindName = Core.GetBindLocationName()
+    local hearthHub = Travel.ResolveHub(bindName, faction)
+    local speed = Travel.GetTravelSpeedYardsPerSec()
+
+    -- Find best target hub for the pinned zone
+    local targetHub = Travel.ResolveHub(pin.zone, faction)
+    local rideFromHubSec, rideFromHubYards = 45, 0
+    if targetHub and HUB_COORDS[targetHub] and Travel.HUBS[targetHub]
+        and Core.NormKey(Travel.HUBS[targetHub].zone) == Core.NormKey(pin.zone) then
+        local hc = HUB_COORDS[targetHub]
+        rideFromHubSec, rideFromHubYards = estimateZoneRideSeconds(pin.zone, hc[1], hc[2], pin.x, pin.y, speed)
+    else
+        -- Pin is in a zone without its own hub (e.g. Alterac / Badlands for Alliance): look up catalog ride baseline
+        for _, z in ipairs(Travel.ZONES) do
+            if Core.NormKey(z.name) == Core.NormKey(pin.zone) then
+                targetHub = (faction == "Horde") and z.hubH or z.hubA
+                local baseR = (faction == "Horde") and (z.rideH or 60) or (z.rideA or 60)
+                rideFromHubSec = math.floor(baseR * Travel.GetRideMultiplier() + 0.5)
+                break
+            end
+        end
+    end
+
+    local targetHubName = (targetHub and Travel.HUBS[targetHub] and Travel.HUBS[targetHub].name) or pin.zone
+    local sameZone = (Core.NormKey(curZone) == Core.NormKey(pin.zone))
+    local directRideSec, directRideYards = nil, nil
+    if sameZone and C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+        local myMap = Core.SafeCall(C_Map.GetBestMapForUnit, "player")
+        if myMap == pin.mapID then
+            local okP, pos = pcall(C_Map.GetPlayerMapPosition, myMap, "player")
+            if okP and type(pos) == "table" and tonumber(pos.x) and tonumber(pos.y) then
+                directRideSec, directRideYards = estimateZoneRideSeconds(pin.zone, tonumber(pos.x), tonumber(pos.y), pin.x, pin.y, speed)
+            end
+        end
+    end
+
+    local directSec, directSteps, directMissing = nil, {}, {}
+    if sameZone and directRideSec then
+        directSec = directRideSec
+        directSteps = {
+            { fromName = "Here", toName = string.format("%s (%.0f, %.0f)", pin.zone, pin.x * 100, pin.y * 100),
+              fromZone = pin.zone, toZone = pin.zone, sec = directRideSec, kind = "RIDE" },
+        }
+    elseif curHub and targetHub then
+        local p = Travel.ComputeShortestPath(curHub, targetHub, faction)
+        if p then
+            directSec = p.totalSec + rideFromHubSec
+            directMissing = p.missingFPs or {}
+            for _, st in ipairs(p.steps) do table.insert(directSteps, st) end
+            if rideFromHubSec > 0 then
+                table.insert(directSteps, {
+                    fromName = targetHubName,
+                    toName = string.format("Pin (%.0f, %.0f)", pin.x * 100, pin.y * 100),
+                    fromZone = pin.zone,
+                    toZone = pin.zone,
+                    sec = rideFromHubSec,
+                    kind = "RIDE",
+                })
+            end
+        end
+    end
+
+    local hearthCD, hearthReady = Core.GetHearthstoneCooldown()
+    local hearthSec, hearthSteps, hearthMissing = nil, {}, {}
+    if hearthHub and targetHub then
+        local hp = Travel.ComputeShortestPath(hearthHub, targetHub, faction)
+        if hp then
+            hearthSec = 10 + hp.totalSec + rideFromHubSec
+            hearthMissing = hp.missingFPs or {}
+            table.insert(hearthSteps, { fromName = "Here", toName = bindName, sec = 10, kind = "HEARTH" })
+            for _, st in ipairs(hp.steps) do table.insert(hearthSteps, st) end
+            if rideFromHubSec > 0 then
+                table.insert(hearthSteps, {
+                    fromName = targetHubName,
+                    toName = string.format("Pin (%.0f, %.0f)", pin.x * 100, pin.y * 100),
+                    fromZone = pin.zone,
+                    toZone = pin.zone,
+                    sec = rideFromHubSec,
+                    kind = "RIDE",
+                })
+            end
+        end
+    end
+
+    local savesSec = (directSec and hearthSec) and (directSec - hearthSec) or 0
+    local recommendHearth = (hearthReady and hearthSec ~= nil and directSec ~= nil and savesSec >= 25)
+    local bestSteps = recommendHearth and hearthSteps or directSteps
+    local danger = Travel.EvaluatePathDanger(bestSteps, pin.zone)
+
+    return {
+        pin = pin,
+        sameZone = sameZone,
+        speedYd = speed,
+        targetHub = targetHub,
+        targetHubName = targetHubName,
+        rideFromHubSec = rideFromHubSec,
+        rideFromHubYards = rideFromHubYards,
+        directRideYards = directRideYards,
+        directSec = directSec,
+        directSteps = directSteps,
+        directMissing = directMissing,
+        hearthSec = hearthSec,
+        hearthSteps = hearthSteps,
+        hearthMissing = hearthMissing,
+        hearthReady = hearthReady,
+        hearthCD = hearthCD,
+        bindName = bindName,
+        savesSec = savesSec,
+        recommendHearth = recommendHearth,
+        danger = danger,
+    }
+end
+
+function Travel.PrintMapPinRoute()
+    local r = Travel.ComputeMapPinRoute()
+    if not r then
+        print("|cff34d399[Chronometry]|r No active World Map Pin. Open your map (M) and |cffffffffCtrl+Click|r anywhere to set a destination pin!")
+        return
+    end
+    local pin = r.pin
+    print(string.format("|cff34d399[Chronometry Pin -> %s (%.1f, %.1f)]|r  |cff94a3b8(Speed: %.1f yd/s)|r",
+        pin.zone, pin.x * 100, pin.y * 100, r.speedYd))
+    if r.directSec then
+        local parts = {}
+        for _, st in ipairs(r.directSteps) do
+            table.insert(parts, string.format("%s->%s (%s %s)", st.fromName, st.toName, st.kind, Core.FormatDuration(st.sec, true)))
+        end
+        local ydTag = r.directRideYards and (" · " .. tostring(r.directRideYards) .. " yd") or ""
+        print("  Direct: |cffffffff" .. Core.FormatDuration(r.directSec) .. "|r" .. ydTag .. "  |cff94a3b8[" .. table.concat(parts, " -> ") .. "]|r")
+    end
+    if r.hearthSec then
+        local cdTag = r.hearthReady and "|cff34d399READY|r" or ("|cfff59e0bCD " .. Core.FormatDuration(r.hearthCD, true) .. "|r")
+        local saveTag = (r.savesSec >= 25) and (" |cff34d399(SAVES " .. Core.FormatDuration(r.savesSec, true) .. "!)|r") or ""
+        print("  Via Hearth (" .. r.bindName .. " · " .. cdTag .. "): |cffffffff" .. Core.FormatDuration(r.hearthSec) .. "|r" .. saveTag)
+    end
+    if r.danger then
+        local dHex = (r.danger.level == "HOT") and "|cfff87171" or ((r.danger.level == "ACTIVE") and "|cfff59e0b" or "|cff34d399")
+        local rivStr = (r.danger.rivals and r.danger.rivals > 0) and (" · |cffffd700" .. r.danger.rivals .. " Rival(s) on path|r") or ""
+        print("  Path PvP Danger: " .. dHex .. r.danger.level .. "|r — " .. r.danger.summary .. rivStr)
+    end
 end
 
 -- =========================================================================
@@ -587,9 +1103,19 @@ function Travel.CompareDirectVsHearth(entry, curZoneOverride, hearthBindOverride
         bestSec = hearthSec
     end
 
+    local destZoneName = entry.zone or entry.name
+    local bestPath = recommendHearth and hearthPath or directPath
+    local missingFPs = (bestPath and bestPath.missingFPs) or {}
+    local targetUnlocked = Travel.HasDiscoveredFP(targetHub)
+    local pathDanger = Travel.EvaluatePathDanger(bestPath and bestPath.steps or nil, destZoneName)
+
     return {
         curZone = curZone,
         curHub = curHub,
+        targetHub = targetHub,
+        targetUnlocked = targetUnlocked,
+        missingFPs = missingFPs,
+        pathDanger = pathDanger,
         bindName = bindName,
         hearthHub = hearthHub,
         hearthReady = hearthReady,
@@ -724,5 +1250,13 @@ function Travel.PrintRouteTo(query)
         local cdTag = r.hearthReady and "|cff34d399READY|r" or ("|cfff59e0bCD " .. Core.FormatDuration(r.hearthCD, true) .. "|r")
         local saveTag = (r.savesSec >= 25) and (" |cff34d399(SAVES " .. Core.FormatDuration(r.savesSec, true) .. "!)|r") or ""
         print("  Via Hearth (" .. r.bindName .. " · " .. cdTag .. "): |cffffffff" .. Core.FormatDuration(r.hearthSec) .. "|r" .. saveTag)
+    end
+    if r.missingFPs and #r.missingFPs > 0 then
+        print("  |cfff59e0bNeeds Flight Master(s):|r " .. table.concat(r.missingFPs, ", "))
+    end
+    if r.pathDanger then
+        local dHex = (r.pathDanger.level == "HOT") and "|cfff87171" or ((r.pathDanger.level == "ACTIVE") and "|cfff59e0b" or "|cff34d399")
+        local rivStr = (r.pathDanger.rivals and r.pathDanger.rivals > 0) and (" · |cffffd700" .. r.pathDanger.rivals .. " Rival(s)|r") or ""
+        print("  Path PvP Danger: " .. dHex .. r.pathDanger.level .. "|r — " .. r.pathDanger.summary .. rivStr)
     end
 end

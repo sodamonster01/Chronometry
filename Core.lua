@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.1.1"
+CD.VERSION = "0.2.0"
 CD.Core = {}
 local Core = CD.Core
 
@@ -295,6 +295,26 @@ function Core.GetVigilanceZoneTraffic(zoneName)
     }
 end
 
+-- Count Vigilance Rivals previously spotted in a given zone (zero hard dependency)
+function Core.GetVigilanceZoneRivals(zoneName)
+    local vdb = _G.VigilanceDB
+    if type(vdb) ~= "table" or type(vdb.seen) ~= "table" or type(zoneName) ~= "string" then return 0 end
+    local zNorm = Core.NormKey(zoneName)
+    local grudges = type(vdb.grudges) == "table" and vdb.grudges or {}
+    local gGrudges = type(vdb.guildGrudges) == "table" and vdb.guildGrudges or {}
+    local count = 0
+    for _, s in pairs(vdb.seen) do
+        if type(s) == "table" and Core.NormKey(s.zone or "") == zNorm then
+            local nk = type(s.name) == "string" and s.name:lower():match("^%s*(.-)%s*$") or ""
+            local gk = type(s.guild) == "string" and s.guild:lower():match("^%s*(.-)%s*$") or ""
+            local isR = (nk ~= "" and grudges[nk] and grudges[nk].tag == "RIVAL")
+                or (gk ~= "" and gGrudges[gk] and gGrudges[gk].tag == "RIVAL")
+            if isR then count = count + 1 end
+        end
+    end
+    return count
+end
+
 -- =========================================================================
 -- DATABASE INITIALIZATION
 -- =========================================================================
@@ -309,11 +329,14 @@ function Core.InitDB()
     if type(s.minimapAngle) ~= "number" then s.minimapAngle = 173 end -- right underneath VIG (144) & AM (115)
     if s.showFlightBar == nil then s.showFlightBar = true end
     if s.showWidget == nil then s.showWidget = false end
+    if s.showDockPill == nil then s.showDockPill = false end
     if type(s.flightBarPos) ~= "table" then s.flightBarPos = { point = "TOP", x = 0, y = -72 } end
+    if type(s.dockPillPos) ~= "table" then s.dockPillPos = { point = "TOP", x = 0, y = -108 } end
     if type(s.widgetPos) ~= "table" then s.widgetPos = { point = "TOP", x = 0, y = -36 } end
     if type(s.windowPos) ~= "table" then s.windowPos = { point = "CENTER", x = 0, y = 20 } end
 
     if type(db.flightTimes) ~= "table" then db.flightTimes = {} end -- ["Origin>Dest"] = { sec = avg, n = count, last = ts }
+    if type(db.discoveredFPs) ~= "table" then db.discoveredFPs = {} end -- [charKey] = { [hubID] = true }
     if type(db.boatCycles) ~= "table" then db.boatCycles = {} end   -- [routeId] = { lastDock = ts, cycle = sec, n = count }
     if type(db.zoneTime) ~= "table" then db.zoneTime = {} end       -- [zone] = { total = sec, active = sec, transit = sec, town = sec, xp = n, kills = n }
     if type(db.sessions) ~= "table" then db.sessions = {} end       -- saved Chronometry sessions (capped 150)
@@ -379,8 +402,18 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         elseif CD.Travel and CD.Travel.PrintRouteTo then
             CD.Travel.PrintRouteTo(rest)
         end
+    elseif cmd == "pin" or cmd == "waypoint" then
+        if CD.Travel and CD.Travel.PrintMapPinRoute then
+            CD.Travel.PrintMapPinRoute()
+        end
+    elseif cmd == "fps" or cmd == "flightmasters" then
+        if CD.Travel and CD.Travel.PrintDiscoveredFPs then
+            CD.Travel.PrintDiscoveredFPs()
+        end
     elseif cmd == "widget" or cmd == "mini" or cmd == "hud" then
         if CD.UI and CD.UI.ToggleWidget then CD.UI.ToggleWidget() end
+    elseif cmd == "dock" or cmd == "pill" or cmd == "boathud" then
+        if CD.UI and CD.UI.ToggleDockPill then CD.UI.ToggleDockPill() end
     elseif cmd == "minimap" then
         if CD.settings then
             CD.settings.showMinimap = not CD.settings.showMinimap
@@ -390,18 +423,22 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
     elseif cmd == "reset" then
         if CD.settings then
             CD.settings.flightBarPos = { point = "TOP", x = 0, y = -72 }
+            CD.settings.dockPillPos = { point = "TOP", x = 0, y = -108 }
             CD.settings.widgetPos = { point = "TOP", x = 0, y = -36 }
             CD.settings.windowPos = { point = "CENTER", x = 0, y = 20 }
             CD.settings.minimapAngle = 173
             CD.Notify("POSITIONS_RESET")
-            print("|cff34d399[Chronometry]|r Window, Widget, Flight Bar & Minimap positions reset.")
+            print("|cff34d399[Chronometry]|r Window, Widget, Boat HUD, Flight Bar & Minimap positions reset.")
         end
     else
         print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " — Wayfinding, Route Timing & Leveling Pace:")
         print("  /chron — toggle Chronometry dashboard")
         print("  /chron widget — toggle compact XP/hr + Gold/hr HUD widget")
+        print("  /chron dock — toggle floating Boat & Zeppelin Countdown HUD")
         print("  /chron zones | dungeons — open Level Compass (Direct vs. Hearth)")
         print("  /chron route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
+        print("  /chron pin — compute Direct vs. Fly+Ride vs. Hearth ETA to your World Map Pin (Ctrl+Click)")
+        print("  /chron fps — list discovered vs. missing Flight Masters on this character")
         print("  /chron start | stop — start or save an XP/hr + G/hr + Tempo session")
         print("  /chron boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")
         print("  /chron routes | chronicle — open Flight/Boat Timers or Zone Time & Level Chronicle")

@@ -421,6 +421,19 @@ local function onCompassRowEnter(self)
                 GameTooltip:AddLine("Chronometric Edge: Hearth saves " .. Core.FormatDuration(r.savesSec) .. "!", 0.20, 0.85, 0.56)
             end
         end
+        if r.missingFPs and #r.missingFPs > 0 then
+            GameTooltip:AddLine("Needs Flight Master(s): " .. table.concat(r.missingFPs, ", "), 0.96, 0.62, 0.04, true)
+        elseif r.targetUnlocked == false then
+            GameTooltip:AddLine("Target Flight Master not yet discovered on this character!", 0.96, 0.62, 0.04, true)
+        end
+        if r.pathDanger then
+            local dl = r.pathDanger.level
+            local dr, dg, db = (dl == "HOT") and 0.96 or ((dl == "ACTIVE") and 0.96 or 0.20),
+                (dl == "HOT") and 0.36 or ((dl == "ACTIVE") and 0.62 or 0.85),
+                (dl == "HOT") and 0.36 or ((dl == "ACTIVE") and 0.04 or 0.56)
+            local rivNote = (r.pathDanger.rivals and r.pathDanger.rivals > 0) and (" · " .. r.pathDanger.rivals .. " Rival(s)") or ""
+            GameTooltip:AddDoubleLine("Vigilance Route Danger:", dl .. " — " .. r.pathDanger.summary .. rivNote, 0.75, 0.82, 0.90, dr, dg, db)
+        end
     end
     GameTooltip:AddLine(" ")
     if d.zoneTime and d.zoneTime > 0 then
@@ -572,6 +585,20 @@ local function buildMainFrame()
     widgetHdrBtn:SetPoint("RIGHT", sessHdrBtn, "LEFT", -6, 0)
     f._widgetHdrBtn = widgetHdrBtn
 
+    local dockHdrBtn = makeButton(hdr, "BOAT HUD", 68, 20, function()
+        UI.ToggleDockPill()
+    end)
+    dockHdrBtn:SetPoint("RIGHT", widgetHdrBtn, "LEFT", -6, 0)
+    dockHdrBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Floating Boat & Zeppelin Countdown HUD", 0.22, 0.74, 0.97)
+        GameTooltip:AddLine("Toggle a compact floating timer pill on/off (/chron dock).", 0.85, 0.90, 0.95, true)
+        GameTooltip:AddLine("Shift-drag to move. Click 'Mark Docked' when a boat arrives.", 0.58, 0.64, 0.72, true)
+        GameTooltip:Show()
+    end)
+    dockHdrBtn:HookScript("OnLeave", hideTooltip)
+    f._dockHdrBtn = dockHdrBtn
+
     -- Top Nav Tabs
     local tabBar = CreateFrame("Frame", nil, f)
     tabBar:SetHeight(24)
@@ -641,11 +668,87 @@ local function buildMainFrame()
     pComp._btnFilter = btnFilter
     pComp._hearthLbl = cHearthLbl
 
+    -- Live World Map Pin (Ctrl+Click) Route Banner (auto-shows when a map pin is active)
+    local pinBar = CreateFrame("Frame", nil, pComp, "BackdropTemplate")
+    pinBar:SetHeight(40)
+    pinBar:SetPoint("TOPLEFT", 0, -32)
+    pinBar:SetPoint("TOPRIGHT", 0, -32)
+    pinBar:EnableMouse(true)
+    styleBox(pinBar, COLORS.panelHi, COLORS.cyan)
+
+    local pinTop = pinBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pinTop:SetPoint("TOPLEFT", 8, -5)
+    pinTop:SetPoint("RIGHT", -68, 0)
+    pinTop:SetJustifyH("LEFT")
+    pinTop:SetWordWrap(false)
+    pinTop:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    pinBar._top = pinTop
+
+    local pinBot = pinBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    pinBot:SetPoint("BOTTOMLEFT", 8, 5)
+    pinBot:SetPoint("RIGHT", -68, 0)
+    pinBot:SetJustifyH("LEFT")
+    pinBot:SetWordWrap(false)
+    pinBot:SetFont(STANDARD_TEXT_FONT, 9, "")
+    pinBar._bot = pinBot
+
+    local pinClearBtn = makeButton(pinBar, "Clear Pin", 58, 20, function()
+        if C_Map and C_Map.ClearUserWaypoint then
+            pcall(C_Map.ClearUserWaypoint)
+        end
+        UI.Refresh()
+    end)
+    pinClearBtn:SetPoint("RIGHT", -6, 0)
+    pinClearBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+
+    pinBar:SetScript("OnEnter", function(self)
+        local pr = self._pinRoute
+        if not pr or not pr.pin then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMRIGHT")
+        GameTooltip:AddLine(string.format("World Map Pin: %s (%.1f, %.1f)", pr.pin.zone, pr.pin.x * 100, pr.pin.y * 100), 0.22, 0.74, 0.97)
+        GameTooltip:AddDoubleLine("Assumed Travel Speed:", string.format("%.1f yd/s (%s)", pr.speedYd or 7.0, (pr.speedYd or 7) >= 13 and "Epic Mount" or ((pr.speedYd or 7) >= 10 and "60% Mount" or "On Foot")), 0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+        if pr.directSec then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("Direct Route:", Core.FormatDuration(pr.directSec), 0.85, 0.90, 0.95, 0.22, 0.74, 0.97)
+            for _, st in ipairs(pr.directSteps or {}) do
+                GameTooltip:AddDoubleLine("  " .. st.fromName .. " -> " .. st.toName, st.kind .. " · " .. Core.FormatDuration(st.sec, true), 0.70, 0.78, 0.86, 0.60, 0.68, 0.78)
+            end
+        end
+        if pr.hearthSec then
+            GameTooltip:AddLine(" ")
+            local hTag = pr.hearthReady and "READY" or ("CD " .. Core.FormatDuration(pr.hearthCD, true))
+            GameTooltip:AddDoubleLine("Via Hearth (" .. pr.bindName .. " · " .. hTag .. "):", Core.FormatDuration(pr.hearthSec), 0.85, 0.90, 0.95, 0.20, 0.85, 0.56)
+            for _, st in ipairs(pr.hearthSteps or {}) do
+                GameTooltip:AddDoubleLine("  " .. st.fromName .. " -> " .. st.toName, st.kind .. " · " .. Core.FormatDuration(st.sec, true), 0.70, 0.78, 0.86, 0.60, 0.68, 0.78)
+            end
+        end
+        if pr.directMissing and #pr.directMissing > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Needs Flight Master(s): " .. table.concat(pr.directMissing, ", "), 0.96, 0.62, 0.04, true)
+        end
+        if pr.danger then
+            GameTooltip:AddLine(" ")
+            local dl = pr.danger.level
+            local dr, dg, db = (dl == "HOT") and 0.96 or ((dl == "ACTIVE") and 0.96 or 0.20),
+                (dl == "HOT") and 0.36 or ((dl == "ACTIVE") and 0.62 or 0.85),
+                (dl == "HOT") and 0.36 or ((dl == "ACTIVE") and 0.04 or 0.56)
+            GameTooltip:AddDoubleLine("Vigilance Path Danger:", dl .. " — " .. pr.danger.summary, 0.75, 0.82, 0.90, dr, dg, db)
+            if pr.danger.rivals and pr.danger.rivals > 0 then
+                GameTooltip:AddLine(pr.danger.rivals .. " Rival(s) previously spotted along this route!", 1.00, 0.84, 0.00)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    pinBar:SetScript("OnLeave", hideTooltip)
+    pinBar:Hide()
+    pComp._pinBar = pinBar
+
     -- Column header strip
     local cHdr = CreateFrame("Frame", nil, pComp)
     cHdr:SetHeight(18)
     cHdr:SetPoint("TOPLEFT", 0, -32)
     cHdr:SetPoint("TOPRIGHT", -24, -32)
+    pComp._cHdr = cHdr
     local function addCol(txt, x, align, w)
         local fs = cHdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         fs:SetPoint("LEFT", x, 0)
@@ -668,6 +771,7 @@ local function buildMainFrame()
     local cContent = CreateFrame("Frame", nil, cScroll)
     cContent:SetSize(732, 1)
     cScroll:SetScrollChild(cContent)
+    pComp._cScroll = cScroll
     pComp._content = cContent
     pComp._rows = {}
 
@@ -766,6 +870,42 @@ local function buildMainFrame()
     fTitle:SetTextColor(COLORS.cyan[1], COLORS.cyan[2], COLORS.cyan[3], 1)
     fTitle:SetText("MEASURED FLIGHT PATH TIMERS (SELF-CALIBRATED FROM YOUR FLIGHTS)")
 
+    local fpHit = CreateFrame("Frame", nil, pRoutes)
+    fpHit:SetSize(210, 18)
+    fpHit:SetPoint("TOPRIGHT", -24, -159)
+    fpHit:EnableMouse(true)
+    local fpLbl = fpHit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    fpLbl:SetPoint("RIGHT", 0, 0)
+    fpLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    fpHit:SetScript("OnEnter", function(self)
+        local sm = Travel.GetDiscoveredFPSummary and Travel.GetDiscoveredFPSummary() or nil
+        if not sm then return end
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        local _, charName = Core.GetPlayerKey()
+        GameTooltip:AddLine("Discovered Flight Masters — " .. tostring(charName), 0.20, 0.85, 0.56)
+        if not sm.scanned then
+            GameTooltip:AddLine("Open any Flight Master once on this character to record unlocked nodes.", 0.85, 0.90, 0.95, true)
+        else
+            GameTooltip:AddDoubleLine("Unlocked:", string.format("%d / %d", sm.unlockedCount, sm.totalCount), 0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+            if #sm.missing > 0 then
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddLine("Missing Flight Masters:", 0.96, 0.62, 0.04)
+                for i = 1, math.min(12, #sm.missing) do
+                    local m = sm.missing[i]
+                    GameTooltip:AddDoubleLine("  " .. m.name, m.zone .. " (" .. m.cont .. ")", 0.85, 0.90, 0.95, 0.58, 0.64, 0.72)
+                end
+                if #sm.missing > 12 then
+                    GameTooltip:AddLine("  ...and " .. (#sm.missing - 12) .. " more", 0.58, 0.64, 0.72)
+                end
+            else
+                GameTooltip:AddLine("Every faction Flight Master unlocked!", 0.20, 0.85, 0.56)
+            end
+        end
+        GameTooltip:Show()
+    end)
+    fpHit:SetScript("OnLeave", hideTooltip)
+    pRoutes._fpLbl = fpLbl
+
     local fScroll = CreateFrame("ScrollFrame", nil, pRoutes, "UIPanelScrollFrameTemplate")
     fScroll:SetPoint("TOPLEFT", 0, -178)
     fScroll:SetPoint("BOTTOMRIGHT", -24, 0)
@@ -849,6 +989,58 @@ local function refreshCompassTab(p)
     p._hearthLbl:SetText(string.format("|cff94a3b8Here:|r |cffffffff%s|r  ·  |cff94a3b8Hearth:|r %s (%s)",
         Core.GetCurrentZone(), bind, hStatus))
 
+    -- Live World Map Pin Banner (auto-shows when a Ctrl+Click map pin exists)
+    local pinR = Travel.ComputeMapPinRoute and Travel.ComputeMapPinRoute() or nil
+    if p._pinBar and p._cHdr and p._cScroll then
+        if pinR and pinR.pin then
+            p._pinBar._pinRoute = pinR
+            local bc = (pinR.danger and pinR.danger.level == "HOT") and COLORS.crimson
+                or (pinR.recommendHearth and COLORS.emerald or COLORS.cyan)
+            styleBox(p._pinBar, COLORS.panelHi, bc)
+            local dirStr = pinR.directSec and Core.FormatDuration(pinR.directSec, true) or "--"
+            local hrtStr = ""
+            if pinR.recommendHearth then
+                hrtStr = string.format("  ·  |cff34d399Hearth %s (-%s!)|r", Core.FormatDuration(pinR.hearthSec, true), Core.FormatDuration(pinR.savesSec, true))
+            elseif pinR.hearthSec and pinR.savesSec >= 25 then
+                hrtStr = string.format("  ·  |cfff59e0bHearth %s (CD)|r", Core.FormatDuration(pinR.hearthSec, true))
+            end
+            local fpWarn = (pinR.directMissing and #pinR.directMissing > 0) and "  |cfff59e0b[NO FP]|r" or ""
+            p._pinBar._top:SetText(string.format("|cff38bdf8MAP PIN:|r |cffffffff%s (%.0f, %.0f)|r  ·  Direct |cffffffff%s|r%s%s",
+                pinR.pin.zone, pinR.pin.x * 100, pinR.pin.y * 100, dirStr, hrtStr, fpWarn))
+
+            local subParts = {}
+            if pinR.sameZone and pinR.directRideYards then
+                table.insert(subParts, string.format("Direct ride ~%d yd @ %.0f yd/s", pinR.directRideYards, pinR.speedYd or 7))
+            elseif pinR.targetHubName then
+                table.insert(subParts, string.format("Via %s + %s ride", pinR.targetHubName, Core.FormatDuration(pinR.rideFromHubSec, true)))
+            end
+            if pinR.danger then
+                local dHex = (pinR.danger.level == "HOT") and "|cfff87171" or ((pinR.danger.level == "ACTIVE") and "|cfff59e0b" or "|cff34d399")
+                local rCount = pinR.danger.rivals or 0
+                local rTag = (rCount > 0) and (" · |cffffd700" .. rCount .. (rCount == 1 and " Rival|r" or " Rivals|r")) or ""
+                table.insert(subParts, "Path PvP: " .. dHex .. pinR.danger.level .. "|r (" .. pinR.danger.summary .. ")" .. rTag)
+            end
+            table.insert(subParts, "|cff64748bHover for steps|r")
+            p._pinBar._bot:SetText(table.concat(subParts, "  ·  "))
+            p._pinBar:Show()
+            p._cHdr:ClearAllPoints()
+            p._cHdr:SetPoint("TOPLEFT", 0, -76)
+            p._cHdr:SetPoint("TOPRIGHT", -24, -76)
+            p._cScroll:ClearAllPoints()
+            p._cScroll:SetPoint("TOPLEFT", 0, -96)
+            p._cScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+        else
+            p._pinBar._pinRoute = nil
+            p._pinBar:Hide()
+            p._cHdr:ClearAllPoints()
+            p._cHdr:SetPoint("TOPLEFT", 0, -32)
+            p._cHdr:SetPoint("TOPRIGHT", -24, -32)
+            p._cScroll:ClearAllPoints()
+            p._cScroll:SetPoint("TOPLEFT", 0, -52)
+            p._cScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+        end
+    end
+
     local list = Travel.GetCompassList(compassMode, compassInRangeOnly)
     for _, r in ipairs(p._rows) do r:Hide() end
 
@@ -907,7 +1099,8 @@ local function refreshCompassTab(p)
         styleBox(r, COLORS.panel, bc)
 
         r._name:SetTextColor(d.color[1], d.color[2], d.color[3], 1)
-        r._name:SetText(string.format("%s  (%d-%d)", d.name, d.minLvl, d.maxLvl))
+        local noFPTag = (d.route and d.route.targetUnlocked == false) and " |cfff59e0b[NO FP]|r" or ""
+        r._name:SetText(string.format("%s (%d-%d)%s", d.name, d.minLvl, d.maxLvl, noFPTag))
 
         local rt = d.route
         if rt and rt.inTargetZone and not d.isDungeon then
@@ -943,6 +1136,10 @@ local function refreshCompassTab(p)
             local rate = d.vigTraffic.curHourRate or d.vigTraffic.ratePerHr
             local vHex = (rate >= 4) and "|cfff87171" or ((rate >= 1) and "|cfff59e0b" or "|cff34d399")
             table.insert(exParts, string.format("%s%.1f/h PvP|r", vHex, rate))
+        elseif d.route and d.route.pathDanger and d.route.pathDanger.level ~= "QUIET" then
+            local dl = d.route.pathDanger.level
+            local dHex = (dl == "HOT") and "|cfff87171" or "|cfff59e0b"
+            table.insert(exParts, dHex .. "Route " .. dl .. "|r")
         elseif d.zoneTime and d.zoneTime >= 60 then
             table.insert(exParts, "|cff94a3b8" .. Core.FormatDuration(d.zoneTime, true) .. " logged|r")
         end
@@ -1079,6 +1276,16 @@ local function refreshRoutesTab(p)
         end
         c._btn._routeID = br.id
         c:Show()
+    end
+
+    -- Per-character Discovered Flight Master counter (hover for unlocked vs missing list)
+    if p._fpLbl and Travel.GetDiscoveredFPSummary then
+        local sm = Travel.GetDiscoveredFPSummary()
+        if sm.scanned then
+            p._fpLbl:SetText(string.format("|cff34d399FPs Unlocked: %d / %d|r |cff64748b(hover)|r", sm.unlockedCount, sm.totalCount))
+        else
+            p._fpLbl:SetText("|cfff59e0bOpen a Flight Master to sync FPs|r")
+        end
     end
 
     -- Learned Flight Times list
@@ -1225,6 +1432,9 @@ function UI.Refresh()
     if f._widgetHdrBtn then
         f._widgetHdrBtn:SetActive(CD.settings and CD.settings.showWidget == true)
     end
+    if f._dockHdrBtn then
+        f._dockHdrBtn:SetActive(CD.settings and CD.settings.showDockPill == true)
+    end
 
     local lvl = Core.GetPlayerLevel()
     local st = Tracker.GetLiveStats()
@@ -1265,7 +1475,132 @@ function UI.OpenTab(tabId, subMode)
     UI.Refresh()
 end
 
--- Periodic 2s UI refresh ONLY while the Chronometry dashboard or Widget is visible (zero idle overhead!)
+-- Floating Boat & Zeppelin Countdown Pill (opt-in toggle via header 'BOAT HUD' or /chron dock)
+local dockPill = nil
+local function refreshDockPill()
+    if not (CD.settings and CD.settings.showDockPill) then
+        if dockPill then dockPill:Hide() end
+        return
+    end
+    if not dockPill then
+        local d = CreateFrame("Frame", "ChronometryDockPill", UIParent, "BackdropTemplate")
+        d:SetSize(354, 32)
+        local pos = (CD.settings and CD.settings.dockPillPos) or { point = "TOP", x = 0, y = -108 }
+        d:SetPoint(pos.point or "TOP", UIParent, pos.point or "TOP", pos.x or 0, pos.y or -108)
+        d:SetFrameStrata("MEDIUM")
+        d:SetClampedToScreen(true)
+        d:EnableMouse(true)
+        d:SetMovable(true)
+        d:RegisterForDrag("LeftButton")
+        d:SetScript("OnDragStart", function(self) if IsShiftKeyDown() then self:StartMoving() end end)
+        d:SetScript("OnDragStop", function(self)
+            self:StopMovingOrSizing()
+            local pt, _, _, x, y = self:GetPoint()
+            if CD.settings then
+                CD.settings.dockPillPos = { point = pt, x = math.floor(x + 0.5), y = math.floor(y + 0.5) }
+            end
+        end)
+        styleBox(d, COLORS.bg, COLORS.cyan)
+
+        local closeBtn = makeButton(d, "×", 18, 20, function()
+            UI.ToggleDockPill()
+        end)
+        closeBtn:SetPoint("RIGHT", -5, 0)
+        closeBtn._label:SetFont(STANDARD_TEXT_FONT, 9, "")
+        d._closeBtn = closeBtn
+
+        local markBtn = makeButton(d, "Mark Docked", 78, 20, function(self)
+            if self._routeID then
+                Tracker.MarkBoatDocked(self._routeID)
+                refreshDockPill()
+                if mainFrame and mainFrame:IsShown() then UI.Refresh() end
+            end
+        end)
+        markBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+        markBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+        d._markBtn = markBtn
+
+        local txt = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        txt:SetPoint("LEFT", 10, 0)
+        txt:SetPoint("RIGHT", markBtn, "LEFT", -6, 0)
+        txt:SetJustifyH("LEFT")
+        txt:SetWordWrap(false)
+        txt:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+        d._txt = txt
+
+        dockPill = d
+    end
+
+    -- 1) Prefer routes at the player's current dock/zone
+    local best = nil
+    local routes = Tracker.GetActiveDockRoutes and Tracker.GetActiveDockRoutes() or nil
+    if routes and #routes > 0 then
+        best = routes[1]
+        for _, info in ipairs(routes) do
+            if info and info.calibrated then
+                if (not best.calibrated) or info.atDock or ((info.etaSec or 9999) < (best.etaSec or 9999)) then
+                    best = info
+                end
+            end
+        end
+    end
+
+    -- 2) If not standing at a dock, show the soonest calibrated faction boat/zeppelin
+    if not best and Travel and Travel.BOAT_ROUTES and Tracker.GetBoatCountdown then
+        local facCode = (Core.GetPlayerFaction() == "Horde") and "H" or "A"
+        for _, br in ipairs(Travel.BOAT_ROUTES) do
+            if br.fac == "N" or br.fac == facCode then
+                local info = Tracker.GetBoatCountdown(br.id)
+                if info and info.calibrated then
+                    if (not best) or info.atDock or ((info.etaSec or 9999) < (best.etaSec or 9999)) then
+                        best = info
+                    end
+                end
+            end
+        end
+    end
+
+    if not best or not best.route then
+        styleBox(dockPill, COLORS.bg, COLORS.border)
+        dockPill._txt:ClearAllPoints()
+        dockPill._txt:SetPoint("LEFT", 10, 0)
+        dockPill._txt:SetPoint("RIGHT", dockPill._closeBtn, "LEFT", -6, 0)
+        dockPill._txt:SetText("|cff38bdf8[BOAT HUD]|r |cff94a3b8Visit a dock or mark a boat in Routes|r")
+        dockPill._markBtn._routeID = nil
+        dockPill._markBtn:Hide()
+        dockPill:Show()
+        return
+    end
+
+    local r = best.route
+    dockPill._markBtn._routeID = r.id
+    dockPill._markBtn:Show()
+    dockPill._txt:ClearAllPoints()
+    dockPill._txt:SetPoint("LEFT", 10, 0)
+    dockPill._txt:SetPoint("RIGHT", dockPill._markBtn, "LEFT", -6, 0)
+    if best.calibrated then
+        if best.atDock then
+            styleBox(dockPill, COLORS.bg, COLORS.emerald)
+            dockPill._txt:SetText(string.format("|cff34d399[%s] %s · AT DOCK NOW!|r", r.kind, r.name))
+        else
+            styleBox(dockPill, COLORS.bg, COLORS.cyan)
+            dockPill._txt:SetText(string.format("|cff38bdf8[%s]|r %s · |cffffffffin %s|r", r.kind, r.name, Core.FormatDuration(best.etaSec, true)))
+        end
+    else
+        styleBox(dockPill, COLORS.bg, COLORS.amber)
+        dockPill._txt:SetText(string.format("|cfff59e0b[%s]|r %s · |cff94a3b8unmarked|r", r.kind, r.name))
+    end
+    dockPill:Show()
+end
+
+function UI.ToggleDockPill()
+    if not CD.settings then return end
+    CD.settings.showDockPill = not CD.settings.showDockPill
+    refreshDockPill()
+    if mainFrame and mainFrame:IsShown() then UI.Refresh() end
+end
+
+-- Periodic 2s UI refresh ONLY while the Chronometry dashboard, Widget, or Boat HUD is active
 local uiTicker = nil
 local function ensureUITicker()
     if uiTicker or not C_Timer or not C_Timer.NewTicker then return end
@@ -1275,6 +1610,9 @@ local function ensureUITicker()
         end
         if CD.settings and CD.settings.showWidget then
             refreshWidget()
+        end
+        if CD.settings and CD.settings.showDockPill then
+            refreshDockPill()
         end
     end)
 end
@@ -1286,6 +1624,7 @@ CD.Subscribe(function(event, payload)
     if event == "DB_READY" then
         ensureMinimapButton()
         refreshWidget()
+        refreshDockPill()
         ensureUITicker()
     elseif event == "MINIMAP_TOGGLE" then
         ensureMinimapButton()
@@ -1294,6 +1633,10 @@ CD.Subscribe(function(event, payload)
         if flightBar then
             flightBar:ClearAllPoints()
             flightBar:SetPoint("TOP", UIParent, "TOP", 0, -72)
+        end
+        if dockPill then
+            dockPill:ClearAllPoints()
+            dockPill:SetPoint("TOP", UIParent, "TOP", 0, -108)
         end
         if widgetFrame then
             widgetFrame:ClearAllPoints()
@@ -1305,7 +1648,8 @@ CD.Subscribe(function(event, payload)
         end
     elseif event == "FLIGHT_STATE" or event == "FLIGHT_TICK" then
         updateFlightBar(payload)
-    elseif event == "DATA_UPDATED" or event == "ZONE_CHANGED" or event == "SESSION_CHANGED" then
+    elseif event == "DATA_UPDATED" or event == "ZONE_CHANGED" or event == "SESSION_CHANGED" or event == "WAYPOINT_UPDATED" then
+        refreshDockPill()
         if mainFrame and mainFrame:IsShown() then
             UI.Refresh()
         end

@@ -208,6 +208,45 @@ function Tracker.GetActiveFlight()
 end
 
 -- =========================================================================
+-- 1B. PER-CHARACTER DISCOVERED FLIGHT MASTER MEMORY (TAXIMAP_OPENED)
+-- =========================================================================
+local function scanDiscoveredFlightMasters()
+    if not CD.db or not CD.charKey or not NumTaxiNodes or not TaxiNodeName or not TaxiNodeGetType then return end
+    if type(CD.db.discoveredFPs) ~= "table" then CD.db.discoveredFPs = {} end
+    local rec = CD.db.discoveredFPs[CD.charKey]
+    if type(rec) ~= "table" then
+        rec = {}
+        CD.db.discoveredFPs[CD.charKey] = rec
+    end
+    local n = Core.SafeCall(NumTaxiNodes) or 0
+    if n <= 0 then return end
+    local fac = Core.GetPlayerFaction()
+    local added = 0
+    local totalNow = 0
+    for i = 1, n do
+        local nType = Core.SafeCall(TaxiNodeGetType, i)
+        if nType == "CURRENT" or nType == "REACHABLE" or nType == "DISTANT" then
+            local raw = Core.SafeCall(TaxiNodeName, i)
+            local clean = cleanTaxiName(raw)
+            local hub = Travel.ResolveHub(clean, fac) or Travel.ResolveHub(raw, fac)
+            if hub then
+                if not rec[hub] then
+                    rec[hub] = true
+                    added = added + 1
+                end
+            end
+        end
+    end
+    for _ in pairs(rec) do totalNow = totalNow + 1 end
+    if added > 0 then
+        local _, charName = Core.GetPlayerKey()
+        print(string.format("|cff34d399[Chronometry]|r Learned %d Flight Master%s for |cffffffff%s|r (%d unlocked).",
+            added, added == 1 and "" or "s", charName, totalNow))
+        CD.Notify("DATA_UPDATED")
+    end
+end
+
+-- =========================================================================
 -- 2. SELF-CALIBRATING BOAT / TRAM / ZEPPELIN CYCLE CLOCK
 -- =========================================================================
 function Tracker.MarkBoatDocked(routeID)
@@ -296,6 +335,34 @@ function Tracker.GetBoatCountdown(routeID)
         lastDock = rec.lastDock,
         n = rec.n or 1,
     }
+end
+
+-- Returns Boat / Zeppelin / Tram routes serving the player's current dock subzone (for live Dock Countdown Pill)
+function Tracker.GetActiveDockRoutes()
+    local curSub = Core.NormKey(Core.GetCurrentSubZone() or "")
+    local curZone = Core.NormKey(Core.GetCurrentZone() or "")
+    if curSub == "" and curZone ~= "deeprun tram" then return {} end
+    local fac = Core.GetPlayerFaction()
+    local facCode = (fac == "Horde") and "H" or "A"
+    local out = {}
+    for _, r in ipairs(Travel.BOAT_ROUTES) do
+        if r.fac == "N" or r.fac == facCode then
+            local matched = false
+            for _, sub in ipairs(r.dockSubs or {}) do
+                if curSub ~= "" and curSub == Core.NormKey(sub) then
+                    matched = true
+                    break
+                end
+            end
+            if (not matched) and r.kind == "TRAM" and curZone == "deeprun tram" then
+                matched = true
+            end
+            if matched then
+                table.insert(out, Tracker.GetBoatCountdown(r.id))
+            end
+        end
+    end
+    return out
 end
 
 local function checkAutoBoatCrossing(prevZone, newZone)
@@ -578,11 +645,21 @@ safeRegEv("PLAYER_LEVEL_UP")
 safeRegEv("CHAT_MSG_COMBAT_XP_GAIN")
 safeRegEv("CHAT_MSG_LOOT")
 safeRegEv("PLAYER_MONEY")
+safeRegEv("TAXIMAP_OPENED")
+safeRegEv("USER_WAYPOINT_UPDATED")
 
 local ticker = nil
 
 evFrame:SetScript("OnEvent", function(_, event, arg1)
     if not CD.db then return end
+
+    if event == "TAXIMAP_OPENED" then
+        C_Timer.After(0.15, scanDiscoveredFlightMasters)
+        return
+    elseif event == "USER_WAYPOINT_UPDATED" then
+        CD.Notify("WAYPOINT_UPDATED")
+        return
+    end
 
     if event == "PLAYER_ENTERING_WORLD" then
         lastXP = Core.SafeCall(UnitXP, "player") or 0
