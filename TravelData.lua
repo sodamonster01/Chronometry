@@ -941,6 +941,13 @@ end
 function Travel.ComputeMapPinRoute()
     local pin = Travel.GetActiveMapPin()
     if not pin then return nil end
+    return Travel.ComputeRouteToPoint(pin)
+end
+
+-- Core Direct vs. Hearth router to any map point { mapID, x, y, zone } (shared by Ctrl+Click pins & AzMet hotspots)
+function Travel.ComputeRouteToPoint(pin)
+    if type(pin) ~= "table" or not pin.mapID or not tonumber(pin.x) or not tonumber(pin.y) then return nil end
+    pin.zone = (type(pin.zone) == "string" and pin.zone ~= "") and pin.zone or "Pinned Location"
     local faction = Core.GetPlayerFaction()
     local curZone = Core.GetCurrentZone()
     local curSub = Core.GetCurrentSubZone()
@@ -1058,8 +1065,8 @@ function Travel.ComputeMapPinRoute()
     }
 end
 
-function Travel.PrintMapPinRoute()
-    local r = Travel.ComputeMapPinRoute()
+function Travel.PrintMapPinRoute(routeOverride)
+    local r = routeOverride or Travel.ComputeMapPinRoute()
     if not r then
         print("|cff34d399[Chronometry]|r No active World Map Pin. Open your map (M) and |cffffffffCtrl+Click|r anywhere to set a destination pin!")
         return
@@ -1084,6 +1091,150 @@ function Travel.PrintMapPinRoute()
         local dHex = (r.danger.level == "HOT") and "|cfff87171" or ((r.danger.level == "ACTIVE") and "|cfff59e0b" or "|cff34d399")
         local rivStr = (r.danger.rivals and r.danger.rivals > 0) and (" · |cffffd700" .. r.danger.rivals .. " Rival(s) on path|r") or ""
         print("  Path PvP Danger: " .. dHex .. r.danger.level .. "|r — " .. r.danger.summary .. rivStr)
+    end
+end
+
+-- =========================================================================
+-- 7D. AZMET FARM HOTSPOTS -> TRAVEL ETA (reuses the Ctrl+Click pin router above)
+-- =========================================================================
+local function getMapDisplayName(mapID)
+    if not mapID or not C_Map or not C_Map.GetMapInfo then return nil end
+    local okI, info = pcall(C_Map.GetMapInfo, mapID)
+    if okI and type(info) == "table" and type(info.name) == "string" and info.name ~= "" then
+        return info.name
+    end
+    return nil
+end
+
+local function summarizeRouteSteps(steps)
+    if type(steps) ~= "table" or #steps == 0 then return "" end
+    local parts = {}
+    for i = 1, math.min(3, #steps) do
+        local st = steps[i]
+        if st.kind == "RIDE" then
+            table.insert(parts, "Ride " .. Core.FormatDuration(st.sec, true))
+        elseif st.kind == "HEARTH" then
+            table.insert(parts, "Hearth " .. tostring(st.toName or ""))
+        else
+            table.insert(parts, tostring(st.kind) .. " " .. tostring(st.toName or ""))
+        end
+    end
+    if #steps > 3 then table.insert(parts, "+" .. (#steps - 3)) end
+    return table.concat(parts, " > ")
+end
+
+-- Pairs each AzMet live hotspot (best cell per zone) with travel ETA, short route summary & Vigilance danger
+function Travel.GetRoutableFarmHotspots(limit)
+    local spots = Core.GetAMFarmHotspots(tonumber(limit) or 5)
+    local out = {}
+    for _, h in ipairs(spots) do
+        local zoneName = getMapDisplayName(h.mapID) or ((type(h.zone) == "string" and h.zone ~= "") and h.zone) or ("Map #" .. tostring(h.mapID))
+        local okR, r = pcall(Travel.ComputeRouteToPoint, { mapID = h.mapID, x = h.cx, y = h.cy, zone = zoneName })
+        if not okR then r = nil end
+
+        local travelSec, viaHearth, steps = nil, false, nil
+        if r then
+            if r.recommendHearth and r.hearthSec then
+                travelSec, viaHearth, steps = r.hearthSec, true, r.hearthSteps
+            elseif r.directSec then
+                travelSec, steps = r.directSec, r.directSteps
+            elseif r.hearthSec then
+                travelSec, viaHearth, steps = r.hearthSec, true, r.hearthSteps
+            end
+        end
+
+        table.insert(out, {
+            mapID = h.mapID,
+            cx = h.cx,
+            cy = h.cy,
+            gx = h.gx,
+            gy = h.gy,
+            zone = zoneName,
+            dampedCopperPerHr = tonumber(h.dampedCopperPerHr) or 0,
+            rawCopperPerHr = tonumber(h.rawCopperPerHr) or 0,
+            killsPerHr = tonumber(h.killsPerHr) or 0,
+            kills = tonumber(h.kills) or 0,
+            activeSec = tonumber(h.activeSec) or 0,
+            confidence = tonumber(h.confidence) or 0,
+            topMobs = (type(h.topMobs) == "table") and h.topMobs or {},
+            travelSec = travelSec,
+            viaHearth = viaHearth,
+            sameZone = r and r.sameZone or false,
+            routeSummary = summarizeRouteSteps(steps),
+            missingFPs = (r and not viaHearth and r.directMissing) or (r and r.hearthMissing) or {},
+            danger = r and r.danger or nil,
+        })
+    end
+    return out
+end
+
+-- Sets a real World Map user waypoint on the hotspot (so the Ctrl+Click pin banner & /chron pin pick it up),
+-- then prints the planner's Direct vs. Hearth route. Falls back to a pin-less computed route if waypoints are blocked.
+function Travel.RouteToFarmHotspot(spot)
+    if type(spot) ~= "table" or not spot.mapID or not tonumber(spot.cx) or not tonumber(spot.cy) then return false end
+    local pinned = false
+    if C_Map and C_Map.SetUserWaypoint and UiMapPoint and UiMapPoint.CreateFromCoordinates then
+        local canSet = true
+        if C_Map.CanSetUserWaypointOnMap then
+            local okC, c = pcall(C_Map.CanSetUserWaypointOnMap, spot.mapID)
+            canSet = (okC and c) and true or false
+        end
+        if canSet then
+            local okP, pt = pcall(UiMapPoint.CreateFromCoordinates, spot.mapID, spot.cx, spot.cy)
+            if okP and pt then
+                pinned = pcall(C_Map.SetUserWaypoint, pt) and true or false
+            end
+        end
+    end
+    if pinned and C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then
+        pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, true)
+    end
+
+    local r = nil
+    if pinned then
+        r = Travel.ComputeMapPinRoute()
+    end
+    if not r then
+        local okR, rr = pcall(Travel.ComputeRouteToPoint, { mapID = spot.mapID, x = spot.cx, y = spot.cy, zone = spot.zone })
+        r = okR and rr or nil
+    end
+    if r then
+        Travel.PrintMapPinRoute(r)
+    else
+        print("|cff34d399[Chronometry]|r Could not compute a route to " .. tostring(spot.zone or "that hotspot") .. ".")
+    end
+    return pinned
+end
+
+function Travel.PrintFarmHotspots(limit)
+    if not Core.HasAMFarmBridge() then
+        print("|cff34d399[Chronometry]|r Farm hotspots need |cff38bdf8Azeroth Meteorology|r enabled (it maps live silver/hr as you farm).")
+        return
+    end
+    local list = Travel.GetRoutableFarmHotspots(limit or 5)
+    if #list == 0 then
+        print("|cff34d399[Chronometry]|r No AzMet farm hotspots yet — kill & loot 3+ mobs in one open-world spot and they'll appear here.")
+        return
+    end
+    print("|cff34d399[Chronometry Farm Hotspots — travel from " .. Core.GetCurrentZone() .. "]|r  |cff94a3b8(live AH s/hr)|r")
+    for i, e in ipairs(list) do
+        local eta
+        if e.travelSec then
+            eta = "|cffffffff" .. Core.FormatDuration(e.travelSec, true) .. "|r" .. (e.viaHearth and " |cff34d399via Hearth|r" or "")
+        else
+            eta = "|cff64748b--|r"
+        end
+        local dTag = ""
+        if e.danger and e.danger.level ~= "QUIET" then
+            local dHex = (e.danger.level == "HOT") and "|cfff87171" or "|cfff59e0b"
+            dTag = " · " .. dHex .. "PvP " .. e.danger.level .. "|r"
+        end
+        print(string.format("  %d. |cffffffff%s|r (%.0f, %.0f) · |cffffd700%s/hr|r · %d kills (%d%%) · ETA %s%s",
+            i, e.zone, e.cx * 100, e.cy * 100, Core.FormatGold(e.dampedCopperPerHr, true),
+            e.kills, math.floor(e.confidence * 100 + 0.5), eta, dTag))
+        if e.routeSummary ~= "" then
+            print("     |cff94a3b8" .. e.routeSummary .. "|r")
+        end
     end
 end
 

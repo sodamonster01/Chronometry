@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.3.0"
+CD.VERSION = "0.4.0"
 CD.Core = {}
 local Core = CD.Core
 
@@ -259,6 +259,27 @@ function Core.GetAzMetZoneIntel(zoneName)
     return nil
 end
 
+-- True when Azeroth Meteorology's read-only Farm Heatmap bridge is loaded
+function Core.HasAMFarmBridge()
+    local br = _G.AzerothMeteorologyBridge
+    return type(br) == "table" and type(br.GetTopFarmHotspots) == "function"
+end
+
+-- Best live farm hotspot per zone from AzMet (s/hr recomputed from current AH prices by AzMet on each call).
+-- Returns {} if AzMet is absent, errors, or has no hotspots yet.
+function Core.GetAMFarmHotspots(limit)
+    if not Core.HasAMFarmBridge() then return {} end
+    local ok, res = pcall(_G.AzerothMeteorologyBridge.GetTopFarmHotspots, tonumber(limit) or 5, true)
+    if not ok or type(res) ~= "table" then return {} end
+    local out = {}
+    for _, h in ipairs(res) do
+        if type(h) == "table" and tonumber(h.mapID) and tonumber(h.cx) and tonumber(h.cy) then
+            table.insert(out, h)
+        end
+    end
+    return out
+end
+
 -- Returns { ratePerHr, curHourRate, totalMins } for a zone from VigilanceDB.traffic (read-only)
 function Core.GetVigilanceZoneTraffic(zoneName)
     local vdb = _G.VigilanceDB
@@ -412,6 +433,10 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         if CD.Travel and CD.Travel.PrintMapPinRoute then
             CD.Travel.PrintMapPinRoute()
         end
+    elseif cmd == "heat" or cmd == "hotspots" then
+        if CD.Travel and CD.Travel.PrintFarmHotspots then
+            CD.Travel.PrintFarmHotspots(5)
+        end
     elseif cmd == "fps" or cmd == "flightmasters" then
         if CD.Travel and CD.Travel.PrintDiscoveredFPs then
             CD.Travel.PrintDiscoveredFPs(rest)
@@ -444,6 +469,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         print("  /chron zones | dungeons — open Level Compass (Direct vs. Hearth)")
         print("  /chron route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
         print("  /chron pin — compute Direct vs. Fly+Ride vs. Hearth ETA to your World Map Pin (Ctrl+Click)")
+        print("  /chron heat — top 5 AzMet live farm hotspots (s/hr) with travel ETA from here")
         print("  /chron fps [all] — list unlocked/missing Flight Masters (or all alts)")
         print("  /chron start | stop — start or save an XP/hr + G/hr + Tempo session")
         print("  /chron boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")

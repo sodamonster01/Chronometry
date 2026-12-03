@@ -531,6 +531,256 @@ local function onChronDelClick(self)
     end
 end
 
+-- =========================================================================
+-- AZMET FARM HOTSPOTS MODAL (only reachable when AzerothMeteorologyBridge exists)
+-- =========================================================================
+local hotspotModal = nil
+local hotspotAvail = false
+local hotspotAvailT = 0
+local HOTSPOT_AVAIL_RECHECK = 30
+local HOTSPOT_MODAL_LIMIT = 10
+
+local function refreshHotspotAvailability(force)
+    local now = GetTime and GetTime() or time()
+    if not force and (now - hotspotAvailT) < HOTSPOT_AVAIL_RECHECK then return hotspotAvail end
+    hotspotAvailT = now
+    hotspotAvail = Core.HasAMFarmBridge() and (#Core.GetAMFarmHotspots(1) > 0) or false
+    return hotspotAvail
+end
+
+local function dangerRGB(level)
+    if level == "HOT" then return COLORS.crimson end
+    if level == "ACTIVE" then return COLORS.amber end
+    return COLORS.emerald
+end
+
+local function onHotspotRowEnter(self)
+    local e = self._spot
+    if not e then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(string.format("%s (%.1f, %.1f) — Farm Hotspot", e.zone, e.cx * 100, e.cy * 100), 1.00, 0.84, 0.00)
+    GameTooltip:AddDoubleLine("Live Silver/hr:", Core.FormatGold(e.dampedCopperPerHr, true) .. "/hr", 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
+    if e.confidence < 1 then
+        GameTooltip:AddDoubleLine("Raw (unconfirmed):", Core.FormatGold(e.rawCopperPerHr, true) .. "/hr", 0.75, 0.82, 0.90, 0.58, 0.64, 0.72)
+    end
+    GameTooltip:AddDoubleLine("Kills / hr:", string.format("%.0f", e.killsPerHr), 0.75, 0.82, 0.90, 0.22, 0.74, 0.97)
+    GameTooltip:AddDoubleLine("Logged:", string.format("%d kills · %dm · %d%% confidence", e.kills, math.floor(e.activeSec / 60 + 0.5), math.floor(e.confidence * 100 + 0.5)),
+        0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+    if #e.topMobs > 0 then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Top Mobs (live EV / kill):", 0.58, 0.64, 0.72)
+        for i = 1, #e.topMobs do
+            local m = e.topMobs[i]
+            GameTooltip:AddDoubleLine(string.format("  %s (%dx)", tostring(m.name), tonumber(m.kills) or 0),
+                Core.FormatGold(tonumber(m.ev) or 0, true), 0.85, 0.90, 0.95, 0.20, 0.85, 0.56)
+        end
+    end
+    GameTooltip:AddLine(" ")
+    if e.travelSec then
+        GameTooltip:AddDoubleLine(e.viaHearth and "Travel ETA (via Hearth):" or "Travel ETA (direct):", Core.FormatDuration(e.travelSec),
+            0.85, 0.90, 0.95, 0.22, 0.74, 0.97)
+        if e.routeSummary ~= "" then
+            GameTooltip:AddLine(e.routeSummary, 0.60, 0.68, 0.78, true)
+        end
+    else
+        GameTooltip:AddLine("No route found from your current location.", 0.58, 0.64, 0.72)
+    end
+    if e.missingFPs and #e.missingFPs > 0 then
+        GameTooltip:AddLine("Needs Flight Master(s): " .. table.concat(e.missingFPs, ", "), 0.96, 0.62, 0.04, true)
+    end
+    if e.danger then
+        local dc = dangerRGB(e.danger.level)
+        GameTooltip:AddDoubleLine("Vigilance Route Danger:", e.danger.level .. " — " .. e.danger.summary, 0.75, 0.82, 0.90, dc[1], dc[2], dc[3])
+    end
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("Click ROUTE to drop a map pin here & plan the trip.", 0.58, 0.64, 0.72)
+    GameTooltip:Show()
+end
+
+local function onHotspotRouteClick(self)
+    local e = self._spot
+    if not e then return end
+    Travel.RouteToFarmHotspot(e)
+    if hotspotModal then hotspotModal:Hide() end
+    UI.OpenTab("COMPASS")
+end
+
+local function onHotspotCloseClick()
+    if hotspotModal then hotspotModal:Hide() end
+end
+
+local function buildHotspotModal()
+    if hotspotModal or not mainFrame then return hotspotModal end
+    local f = mainFrame
+    local m = CreateFrame("Frame", "ChronometryFarmHotspots", f, "BackdropTemplate")
+    m:SetSize(600, 320)
+    m:SetPoint("CENTER", f, "CENTER", 0, 0)
+    m:SetFrameStrata("DIALOG")
+    m:SetToplevel(true)
+    m:EnableMouse(true)
+    styleBox(m, COLORS.bg, COLORS.emerald)
+
+    local hdr = CreateFrame("Frame", nil, m, "BackdropTemplate")
+    hdr:SetHeight(26)
+    hdr:SetPoint("TOPLEFT", 1, -1)
+    hdr:SetPoint("TOPRIGHT", -1, -1)
+    styleBox(hdr, COLORS.panel, COLORS.border)
+
+    local ttl = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    ttl:SetPoint("LEFT", 10, 0)
+    ttl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+    ttl:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+    ttl:SetText("FARM HOTSPOTS  |cff64748b// AZMET LIVE S/HR + TRAVEL ETA|r")
+
+    local cb = makeButton(hdr, "×", 18, 18, onHotspotCloseClick)
+    cb:SetPoint("RIGHT", -6, 0)
+
+    local sub = hdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("RIGHT", cb, "LEFT", -8, 0)
+    sub:SetFont(STANDARD_TEXT_FONT, 9, "")
+    sub:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    m._sub = sub
+
+    local colHdr = CreateFrame("Frame", nil, m)
+    colHdr:SetHeight(20)
+    colHdr:SetPoint("TOPLEFT", 8, -30)
+    colHdr:SetPoint("TOPRIGHT", -28, -30)
+    local function addCol(txt, x, w)
+        local fs = colHdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        fs:SetPoint("LEFT", x, 0)
+        fs:SetWidth(w)
+        fs:SetJustifyH("LEFT")
+        fs:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+        fs:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+        fs:SetText(txt)
+    end
+    addCol("ZONE (MAP COORDS)", 6, 170)
+    addCol("LIVE S/HR", 180, 86)
+    addCol("KILLS · CONF", 270, 84)
+    addCol("TRAVEL ETA", 358, 140)
+
+    local ms = CreateFrame("ScrollFrame", nil, m, "UIPanelScrollFrameTemplate")
+    ms:SetPoint("TOPLEFT", 8, -52)
+    ms:SetPoint("BOTTOMRIGHT", -26, 8)
+    if ms.SetClipsChildren then ms:SetClipsChildren(true) end
+    local mc = CreateFrame("Frame", nil, ms)
+    mc:SetSize(560, 1)
+    ms:SetScrollChild(mc)
+    m._content = mc
+    m._rows = {}
+
+    local empty = m:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    empty:SetPoint("CENTER", ms, "CENTER", 0, 0)
+    empty:SetWidth(480)
+    empty:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    empty:SetText("No AzMet farm hotspots yet. Kill & loot 3+ mobs in one open-world spot and they will appear here.")
+    m._empty = empty
+
+    m:Hide()
+    hotspotModal = m
+    return m
+end
+
+local function populateHotspotModal(m)
+    local list = Travel.GetRoutableFarmHotspots and Travel.GetRoutableFarmHotspots(HOTSPOT_MODAL_LIMIT) or {}
+    hotspotAvail = (#list > 0)
+    hotspotAvailT = GetTime and GetTime() or time()
+    m._sub:SetText("from " .. Core.GetCurrentZone())
+
+    for _, r in ipairs(m._rows) do r:Hide() end
+    local rH = 24
+    for i, e in ipairs(list) do
+        local r = m._rows[i]
+        if not r then
+            r = CreateFrame("Frame", nil, m._content, "BackdropTemplate")
+            r:SetSize(560, rH)
+            r:EnableMouse(true)
+            r:SetScript("OnEnter", onHotspotRowEnter)
+            r:SetScript("OnLeave", hideTooltip)
+
+            r._zone = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._zone:SetPoint("LEFT", 6, 0)
+            r._zone:SetWidth(170)
+            r._zone:SetJustifyH("LEFT")
+            r._zone:SetWordWrap(false)
+            r._zone:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            r._gph = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._gph:SetPoint("LEFT", 180, 0)
+            r._gph:SetWidth(86)
+            r._gph:SetJustifyH("LEFT")
+            r._gph:SetWordWrap(false)
+            r._gph:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+
+            r._kills = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._kills:SetPoint("LEFT", 270, 0)
+            r._kills:SetWidth(84)
+            r._kills:SetJustifyH("LEFT")
+            r._kills:SetWordWrap(false)
+            r._kills:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            r._eta = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._eta:SetPoint("LEFT", 358, 0)
+            r._eta:SetWidth(140)
+            r._eta:SetJustifyH("LEFT")
+            r._eta:SetWordWrap(false)
+            r._eta:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            local rb = makeButton(r, "ROUTE", 50, 18, onHotspotRouteClick)
+            rb:SetPoint("RIGHT", -4, 0)
+            rb._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+            r._routeBtn = rb
+            m._rows[i] = r
+        end
+
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -(i - 1) * (rH + 2))
+        local bc = (e.danger and e.danger.level == "HOT") and COLORS.crimson or ((i == 1) and COLORS.gold or COLORS.border)
+        styleBox(r, COLORS.panel, bc)
+
+        r._zone:SetText(string.format("|cffffffff%s|r |cff64748b(%.0f, %.0f)|r", e.zone, e.cx * 100, e.cy * 100))
+        r._gph:SetText("|cffffd700" .. Core.FormatGold(e.dampedCopperPerHr, true) .. "/h|r")
+        local confPct = math.floor(e.confidence * 100 + 0.5)
+        local confHex = (confPct >= 100) and "|cff34d399" or "|cfff59e0b"
+        r._kills:SetText(string.format("|cffe2e8f0%dk|r · %s%d%%|r", e.kills, confHex, confPct))
+
+        if e.travelSec then
+            local etaHex = "|cffffffff"
+            if e.danger and e.danger.level == "HOT" then etaHex = "|cfff87171"
+            elseif e.danger and e.danger.level == "ACTIVE" then etaHex = "|cfff59e0b" end
+            local tag = e.sameZone and " |cff38bdf8here|r" or (e.viaHearth and " |cff34d399hearth|r" or "")
+            r._eta:SetText(etaHex .. Core.FormatDuration(e.travelSec, true) .. "|r" .. tag)
+        else
+            r._eta:SetText("|cff64748b--|r")
+        end
+
+        r._spot = e
+        r._routeBtn._spot = e
+        r:Show()
+    end
+    m._content:SetHeight(math.max(1, #list * (rH + 2)))
+    m._empty:SetShown(#list == 0)
+end
+
+local function onHotspotBtnClick()
+    local m = buildHotspotModal()
+    if not m then return end
+    if m:IsShown() then
+        m:Hide()
+        return
+    end
+    populateHotspotModal(m)
+    m:Show()
+end
+
+local function onHotspotBtnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("Farm Hotspots (Azeroth Meteorology)", 1.00, 0.84, 0.00)
+    GameTooltip:AddLine("Best live silver/hr spot per zone, with travel ETA from here and 1-click routing.", 0.85, 0.90, 0.95, true)
+    GameTooltip:AddLine("/chron heat prints the top 5 in chat.", 0.58, 0.64, 0.72)
+    GameTooltip:Show()
+end
+
 local function makeKPICard(parent, title, accent)
     local c = CreateFrame("Frame", nil, parent, "BackdropTemplate")
     styleBox(c, COLORS.panel, COLORS.border)
@@ -685,6 +935,15 @@ local function buildMainFrame()
         UI.Refresh()
     end)
     btnFilter:SetPoint("LEFT", btnDungs, "RIGHT", 10, 0)
+
+    -- AzMet Farm Hotspots (hidden unless AzerothMeteorologyBridge exists AND has hotspots)
+    local btnHot = makeButton(cBar, "HOTSPOTS", 70, 20, onHotspotBtnClick)
+    btnHot:SetPoint("LEFT", btnFilter, "RIGHT", 10, 0)
+    btnHot._label:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
+    btnHot:HookScript("OnEnter", onHotspotBtnEnter)
+    btnHot:HookScript("OnLeave", hideTooltip)
+    btnHot:Hide()
+    pComp._btnHot = btnHot
 
     local cHearthLbl = cBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     cHearthLbl:SetPoint("RIGHT", -8, 0)
@@ -1159,6 +1418,11 @@ local function refreshCompassTab(p)
     p._btnDungs:SetActive(compassMode == "DUNGEONS")
     p._btnFilter:SetActive(compassInRangeOnly)
     p._btnFilter._label:SetText(compassInRangeOnly and "IN-RANGE" or "ALL LVLS")
+    if p._btnHot then
+        local showHot = refreshHotspotAvailability(false)
+        p._btnHot:SetShown(showHot)
+        if not showHot and hotspotModal and hotspotModal:IsShown() then hotspotModal:Hide() end
+    end
 
     local hCD, hReady = Core.GetHearthstoneCooldown()
     local bind = Core.GetBindLocationName()
