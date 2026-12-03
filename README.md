@@ -1,27 +1,39 @@
 # Chronometry
 
-**Classic wayfinding, Direct vs. Hearthstone route planner, self-calibrating Flight Path & Boat timers, level-aware Zone/Dungeon Compass, XP/hr & Gold/hr tempo tracker, and Leveling Chronicle for World of Warcraft: Forever (`1.60.1`).**
+**Classic wayfinding, Direct vs. Hearthstone route planner, self-calibrating Flight Path & Boat timers, cross-alt Flight Master matrix, level-aware Zone/Dungeon Compass, XP/hr & Gold/hr tempo tracker, and Farm Hotspot routing for World of Warcraft: Forever (`1.60.1`).**
 
-Zero external libraries, zero `COMBAT_LOG_EVENT_UNFILTERED`, and 100% standalone — with optional read-only bridges that pull live Mob EV / Gold/hr from **Azeroth Meteorology** and Zone PvP Traffic from **Vigilance** when installed.
+Zero external libraries, zero `COMBAT_LOG_EVENT_UNFILTERED`, and 100% standalone — with optional read-only bridges that pull live Farm Hotspots & Mob EV / Gold/hr from **Azeroth Meteorology** and Zone PvP Traffic / Rivals from **Vigilance** when installed.
+
+**Links:** [CurseForge](https://www.curseforge.com/wow/addons/chronometry) · [GitHub](https://github.com/sodamonster01/Chronometry) · [Patreon](https://www.patreon.com/Vaehl)
 
 ## Features
 - **Minimap Ring Button (`CHR`), Compact Widget (`/chron widget`) & Opt-In Boat HUD (`/chron dock`):** Circular emerald minimap badge (Left-Click opens dashboard, Right-Click starts/stops a session, Shift-Click toggles Compact Widget) plus toggleable `XP/h · Gold/h` and Boat/Zeppelin countdown HUDs.
 - **Level-Aware Zone & Dungeon Compass (`ZONES | DUNGEONS`):** Dynamically color-codes Classic zones and dungeons against your live level, compares **Direct (From Here)** vs. **Via Hearthstone** travel times using your character's actually **discovered Flight Masters** (`[NO FP]` warnings), displays empirical XP/hr, G/hr, **Commute Payback** minutes, and pulls **Vigilance Path Danger** (`Route HOT / ACTIVE` + Rivals along route legs).
-- **World Map Pin (`Ctrl+Click`) Auto-Routing (`/chron pin`) & Farm Hotspots (`/chron heat`):** Drop any map pin to compute Direct vs. Fly+Ride vs. Hearth ETA using your live walk/mount speed, step-by-step transit legs, and Vigilance Path Danger — plus an optional **`HOTSPOTS`** modal pulling live **Azeroth Meteorology** silver/hr farm cells with travel ETA and 1-click routing.
-- **Self-Calibrating Flight Path Bar, Cross-Alt FP Matrix (`/chron fps all`) & Boat Oracle:** Slim Flight Progress Bar auto-shows while flying; **`FLIGHTS & BOATS`** compares unlocked Flight Masters across all your characters side-by-side (`[Alts Matrix]`), alongside calibrated boat/tram/zeppelin timers that feed live wait times into routes.
+- **World Map Pin (`Ctrl+Click`) Auto-Routing (`/chron pin`) & Farm Hotspots (`/chron heat`):** Drop any map pin to compute Direct vs. Fly+Ride vs. Hearth ETA using your live walk/mount speed, step-by-step transit legs, and Vigilance Path Danger — plus an optional **`HOTSPOTS`** modal pulling live **Azeroth Meteorology** silver/hr farm cells with travel ETA and 1-click pin routing.
+- **Self-Calibrating Flight Path Bar, Cross-Alt FP Matrix (`/chron fps all`) & Boat Oracle:** Slim Flight Progress Bar auto-shows while flying; **`FLIGHTS & BOATS`** compares unlocked Flight Masters across all your characters side-by-side (`[Alts Matrix]`, scored per-character by faction), alongside calibrated boat/tram/zeppelin timers that feed live wait times into routes.
 - **Tempo Meter, Efficiency Sessions (`/chron start` | `/chron stop`) & Chronicle:** Tracks live rolling XP/hr, Ding ETA, Kills-to-Ding, Rested bars, Projected Gold/hr, **Active / Transit / Town** split, zone hours, and level-up milestones.
 
 ## Quick Start
-1. Copy the `Chronometry` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+1. Install via [CurseForge](https://www.curseforge.com/wow/addons/chronometry) or copy the `Chronometry` folder from [GitHub](https://github.com/sodamonster01/Chronometry) into `World of Warcraft/_forever_/Interface/AddOns/`.
 2. Enable **Chronometry** at Character Select.
 3. Click the circular **`CHR`** icon on the minimap ring or run `/chron` (`/chron help` for all commands).
 
+## The Forever Zero-Library Suite
+All four addons are 100% standalone, zero-library, zero-CLEU, and share a unified circular minimap ring (`AM` · `VIG` · `CHR` · `CEN`) with optional read-only cross-addon synergies:
+
+| Addon | Focus | Links |
+| :--- | :--- | :--- |
+| **Azeroth Meteorology** | AH economy, DE snipes, craft profit, gathering pins & live Farm Heatmap | [CurseForge](https://www.curseforge.com/wow/addons/azeroth-meteorology) · [GitHub](https://github.com/sodamonster01/BetaSoul) |
+| **Vigilance** | Zero-CLEU World PvP radar, Grudge Book, Rival map pins & BG forecast | [CurseForge](https://www.curseforge.com/wow/addons/vigilance) · [GitHub](https://github.com/sodamonster01/Vigilance) |
+| **Chronometry** | Flight/boat router, cross-alt FP matrix, tempo tracker & AM Farm Hotspots | [CurseForge](https://www.curseforge.com/wow/addons/chronometry) · [GitHub](https://github.com/sodamonster01/Chronometry) |
+| **Census and Excise** | Passive organic realm demographics, guild charters & BG roster clipboard | [CurseForge](https://www.curseforge.com/wow/addons/census-and-excise) · [GitHub](https://github.com/sodamonster01/censusandexcise) |
+
 ## Support
-All features are 100% free and open source with no paywalls or in-game nags. If **Chronometry** smooths out your leveling routes and travel planning and you'd like to support ongoing development of the Forever suite:
+Every addon in the Forever suite is **100% free and open source** — no paywalls, no locked features, and no in-game nags. If **Chronometry** smooths out your leveling routes and travel planning and you'd like to fuel ongoing development across all four addons:
 
 - **Patreon:** https://www.patreon.com/Vaehl
 
 ## Credits & Authors
 **Authors:** **Vaehl & Vane (Gemini)**
 
-Designed, directed, and field-tested by **Vaehl**, and co-authored in collaboration with **Vane** (Google Gemini / Antigravity). Part of the zero-library Forever suite alongside [Azeroth Meteorology](https://github.com/sodamonster01/BetaSoul), [Vigilance](https://github.com/sodamonster01/Vigilance), and [Census and Excise](https://github.com/sodamonster01/censusandexcise).
+Designed, directed, and field-tested by **Vaehl**, and co-authored in collaboration with **Vane** (Google Gemini / Antigravity).
