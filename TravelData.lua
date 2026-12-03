@@ -462,11 +462,84 @@ function Travel.GetDiscoveredFPSummary()
     }
 end
 
-function Travel.PrintDiscoveredFPs()
+function Travel.GetAllCharFPMatrix()
+    local fac = Core.GetPlayerFaction()
+    local facCode = (fac == "Horde") and "H" or "A"
+    local hubs = {}
+    for hubID, h in pairs(Travel.HUBS) do
+        if h.fac == "N" or h.fac == facCode then
+            table.insert(hubs, { id = hubID, name = h.name, zone = h.zone, cont = h.cont or "", fac = h.fac })
+        end
+    end
+    table.sort(hubs, function(a, b)
+        if a.cont ~= b.cont then return a.cont < b.cont end
+        return a.name < b.name
+    end)
+
+    local chars = {}
+    local curKey = CD.charKey or Core.GetPlayerKey()
+    local facTbl = (CD.db and type(CD.db.charFaction) == "table") and CD.db.charFaction or {}
+    if CD.db and type(CD.db.discoveredFPs) == "table" then
+        for ck, fmap in pairs(CD.db.discoveredFPs) do
+            if type(fmap) == "table" then
+                local isCur = (ck == curKey)
+                -- Score each alt against its OWN faction's hubs (legacy records w/o charFaction -> current faction)
+                local altFac = isCur and fac or facTbl[ck]
+                if altFac ~= "Horde" and altFac ~= "Alliance" then altFac = fac end
+                local altCode = (altFac == "Horde") and "H" or "A"
+                local cnt, tot = 0, 0
+                for hubID, h in pairs(Travel.HUBS) do
+                    if h.fac == "N" or h.fac == altCode then
+                        tot = tot + 1
+                        if fmap[hubID] then cnt = cnt + 1 end
+                    end
+                end
+                local short = tostring(ck):gsub("%s*%-[^%-]*$", ""):match("^%s*(.-)%s*$")
+                if not short or short == "" then short = tostring(ck) end
+                table.insert(chars, {
+                    key = ck,
+                    name = short,
+                    isCurrent = isCur,
+                    faction = altFac,
+                    count = cnt,
+                    total = tot,
+                    map = fmap,
+                })
+            end
+        end
+    end
+    table.sort(chars, function(a, b)
+        if a.isCurrent ~= b.isCurrent then return a.isCurrent end
+        if a.count ~= b.count then return a.count > b.count end
+        return a.name < b.name
+    end)
+
+    return {
+        chars = chars,
+        hubs = hubs,
+        totalAvail = #hubs,
+    }
+end
+
+function Travel.PrintDiscoveredFPs(mode)
+    if type(mode) == "string" and mode:lower():match("^%s*all%s*$") then
+        local mx = Travel.GetAllCharFPMatrix()
+        if #mx.chars == 0 then
+            print("|cff34d399[Chronometry]|r No Flight Masters recorded on any character yet. Open any Flight Master once.")
+            return
+        end
+        local parts = {}
+        for _, c in ipairs(mx.chars) do
+            table.insert(parts, string.format("%s: %d/%d", c.name, c.count, c.total or mx.totalAvail))
+        end
+        print("|cff34d399[Chronometry All-Alts FPs]|r " .. table.concat(parts, " · "))
+        return
+    end
+
     local sm = Travel.GetDiscoveredFPSummary()
     local _, charName = Core.GetPlayerKey()
     if not sm.scanned then
-        print("|cff34d399[Chronometry]|r Open any Flight Master on " .. charName .. " once to record your unlocked Flight Paths.")
+        print("|cff34d399[Chronometry]|r Open any Flight Master on " .. charName .. " once to record your unlocked Flight Paths (or /chron fps all).")
         return
     end
     print(string.format("|cff34d399[Chronometry Flight Masters — %s]|r %d / %d unlocked", charName, sm.unlockedCount, sm.totalCount))

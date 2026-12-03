@@ -896,13 +896,153 @@ local function buildMainFrame()
     fTitle:SetTextColor(COLORS.cyan[1], COLORS.cyan[2], COLORS.cyan[3], 1)
     fTitle:SetText("MEASURED FLIGHT PATH TIMERS (SELF-CALIBRATED FROM YOUR FLIGHTS)")
 
-    local fpHit = CreateFrame("Frame", nil, pRoutes)
-    fpHit:SetSize(210, 18)
+    local altFpModal = nil
+    local function toggleAltFPMatrix()
+        if altFpModal and altFpModal:IsShown() then
+            altFpModal:Hide()
+            return
+        end
+        local mx = Travel.GetAllCharFPMatrix and Travel.GetAllCharFPMatrix() or { chars = {}, hubs = {}, totalAvail = 0 }
+        if not altFpModal then
+            local m = CreateFrame("Frame", "ChronometryAltFPMatrix", f, "BackdropTemplate")
+            m:SetSize(560, 380)
+            m:SetPoint("CENTER", f, "CENTER", 0, 0)
+            m:SetFrameStrata("DIALOG")
+            m:SetToplevel(true)
+            m:EnableMouse(true)
+            styleBox(m, COLORS.bg, COLORS.emerald)
+
+            local hdr = CreateFrame("Frame", nil, m, "BackdropTemplate")
+            hdr:SetHeight(26)
+            hdr:SetPoint("TOPLEFT", 1, -1)
+            hdr:SetPoint("TOPRIGHT", -1, -1)
+            styleBox(hdr, COLORS.panel, COLORS.border)
+
+            local ttl = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            ttl:SetPoint("LEFT", 10, 0)
+            ttl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            ttl:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            ttl:SetText("CROSS-ALT FLIGHT MASTER MATRIX")
+            m._ttl = ttl
+
+            local cb = makeButton(hdr, "×", 18, 18, function() m:Hide() end)
+            cb:SetPoint("RIGHT", -6, 0)
+
+            local colHdr = CreateFrame("Frame", nil, m)
+            colHdr:SetHeight(20)
+            colHdr:SetPoint("TOPLEFT", 8, -30)
+            colHdr:SetPoint("TOPRIGHT", -28, -30)
+            m._colHdr = colHdr
+            m._charHdrs = {}
+
+            local ms = CreateFrame("ScrollFrame", nil, m, "UIPanelScrollFrameTemplate")
+            ms:SetPoint("TOPLEFT", 8, -52)
+            ms:SetPoint("BOTTOMRIGHT", -26, 8)
+            if ms.SetClipsChildren then ms:SetClipsChildren(true) end
+            local mc = CreateFrame("Frame", nil, ms)
+            mc:SetSize(520, 1)
+            ms:SetScrollChild(mc)
+            m._content = mc
+            m._rows = {}
+            altFpModal = m
+        end
+
+        local showChars = math.min(4, #mx.chars)
+        local charColW = 76
+        local nameColW = 508 - (showChars * charColW)
+        if altFpModal._ttl then
+            local extraChars = #mx.chars - showChars
+            altFpModal._ttl:SetText("CROSS-ALT FLIGHT MASTER MATRIX"
+                .. (extraChars > 0 and string.format("  |cff94a3b8(+%d more)|r", extraChars) or ""))
+        end
+
+        for _, lbl in ipairs(altFpModal._charHdrs) do lbl:Hide() end
+        if not altFpModal._hubColLbl then
+            local hl = altFpModal._colHdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            hl:SetPoint("LEFT", 4, 0)
+            hl:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+            hl:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+            hl:SetText("FLIGHT MASTER HUB (ZONE)")
+            altFpModal._hubColLbl = hl
+        end
+        for c = 1, showChars do
+            local ch = altFpModal._charHdrs[c]
+            if not ch then
+                ch = altFpModal._colHdr:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                ch:SetWidth(charColW - 4)
+                ch:SetJustifyH("CENTER")
+                ch:SetWordWrap(false)
+                ch:SetFont(STANDARD_TEXT_FONT, 8, "OUTLINE")
+                altFpModal._charHdrs[c] = ch
+            end
+            local cInfo = mx.chars[c]
+            ch:ClearAllPoints()
+            ch:SetPoint("LEFT", nameColW + (c - 1) * charColW, 0)
+            ch:SetTextColor(cInfo.isCurrent and COLORS.emerald[1] or COLORS.cyan[1], cInfo.isCurrent and COLORS.emerald[2] or COLORS.cyan[2], cInfo.isCurrent and COLORS.emerald[3] or COLORS.cyan[3], 1)
+            ch:SetText(string.format("%s (%d)", cInfo.name:sub(1, 7), cInfo.count))
+            ch:Show()
+        end
+
+        for _, r in ipairs(altFpModal._rows) do r:Hide() end
+        local rH = 22
+        for i, h in ipairs(mx.hubs) do
+            local r = altFpModal._rows[i]
+            if not r then
+                r = CreateFrame("Frame", nil, altFpModal._content, "BackdropTemplate")
+                r:SetSize(520, rH)
+                r._hub = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                r._hub:SetPoint("LEFT", 6, 0)
+                r._hub:SetJustifyH("LEFT")
+                r._hub:SetWordWrap(false)
+                r._hub:SetFont(STANDARD_TEXT_FONT, 9, "")
+                r._cells = {}
+                altFpModal._rows[i] = r
+            end
+            r:ClearAllPoints()
+            r:SetPoint("TOPLEFT", 0, -(i - 1) * (rH + 2))
+            styleBox(r, COLORS.panel, COLORS.border)
+            r._hub:SetWidth(nameColW - 10)
+            local zNote = (h.zone and h.zone ~= "" and h.zone ~= h.name) and (" · " .. h.zone) or ""
+            r._hub:SetText(string.format("|cffffffff%s|r|cff64748b%s|r", h.name, zNote))
+            for c = 1, 4 do
+                local cell = r._cells[c]
+                if not cell then
+                    cell = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                    cell:SetWidth(charColW - 4)
+                    cell:SetJustifyH("CENTER")
+                    cell:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+                    r._cells[c] = cell
+                end
+                if c <= showChars then
+                    cell:ClearAllPoints()
+                    cell:SetPoint("LEFT", nameColW + (c - 1) * charColW, 0)
+                    local cInfo = mx.chars[c]
+                    local altCode = (cInfo.faction == "Horde") and "H" or "A"
+                    if h.fac ~= "N" and cInfo.faction and h.fac ~= altCode then
+                        cell:SetText("|cff334155n/a|r") -- other-faction hub; not counted for this alt
+                    else
+                        local known = cInfo.map[h.id] == true
+                        cell:SetText(known and "|cff34d399OK|r" or "|cff475569--|r")
+                    end
+                    cell:Show()
+                else
+                    cell:Hide()
+                end
+            end
+            r:Show()
+        end
+        altFpModal._content:SetHeight(math.max(1, #mx.hubs * (rH + 2)))
+        altFpModal:Show()
+    end
+
+    local fpHit = CreateFrame("Button", nil, pRoutes)
+    fpHit:SetSize(250, 18)
     fpHit:SetPoint("TOPRIGHT", -24, -159)
     fpHit:EnableMouse(true)
     local fpLbl = fpHit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     fpLbl:SetPoint("RIGHT", 0, 0)
     fpLbl:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    fpHit:SetScript("OnClick", toggleAltFPMatrix)
     fpHit:SetScript("OnEnter", function(self)
         local sm = Travel.GetDiscoveredFPSummary and Travel.GetDiscoveredFPSummary() or nil
         if not sm then return end
@@ -916,17 +1056,28 @@ local function buildMainFrame()
             if #sm.missing > 0 then
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine("Missing Flight Masters:", 0.96, 0.62, 0.04)
-                for i = 1, math.min(12, #sm.missing) do
+                for i = 1, math.min(10, #sm.missing) do
                     local m = sm.missing[i]
                     GameTooltip:AddDoubleLine("  " .. m.name, m.zone .. " (" .. m.cont .. ")", 0.85, 0.90, 0.95, 0.58, 0.64, 0.72)
                 end
-                if #sm.missing > 12 then
-                    GameTooltip:AddLine("  ...and " .. (#sm.missing - 12) .. " more", 0.58, 0.64, 0.72)
+                if #sm.missing > 10 then
+                    GameTooltip:AddLine("  ...and " .. (#sm.missing - 10) .. " more", 0.58, 0.64, 0.72)
                 end
             else
                 GameTooltip:AddLine("Every faction Flight Master unlocked!", 0.20, 0.85, 0.56)
             end
         end
+        local mx = Travel.GetAllCharFPMatrix and Travel.GetAllCharFPMatrix() or nil
+        if mx and #mx.chars > 0 then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("All Characters Tracked:", 0.22, 0.74, 0.97)
+            for _, c in ipairs(mx.chars) do
+                GameTooltip:AddDoubleLine("  " .. c.name, string.format("%d / %d", c.count, c.total or mx.totalAvail),
+                    0.85, 0.90, 0.95, c.isCurrent and 0.20 or 0.75, c.isCurrent and 0.85 or 0.82, c.isCurrent and 0.56 or 0.90)
+            end
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Click: Open Cross-Alt Flight Master Matrix (/chron fps all)", 0.58, 0.64, 0.72)
         GameTooltip:Show()
     end)
     fpHit:SetScript("OnLeave", hideTooltip)
@@ -1308,9 +1459,9 @@ local function refreshRoutesTab(p)
     if p._fpLbl and Travel.GetDiscoveredFPSummary then
         local sm = Travel.GetDiscoveredFPSummary()
         if sm.scanned then
-            p._fpLbl:SetText(string.format("|cff34d399FPs Unlocked: %d / %d|r |cff64748b(hover)|r", sm.unlockedCount, sm.totalCount))
+            p._fpLbl:SetText(string.format("|cff34d399FPs Unlocked: %d / %d|r |cff38bdf8[Alts Matrix]|r", sm.unlockedCount, sm.totalCount))
         else
-            p._fpLbl:SetText("|cfff59e0bOpen a Flight Master to sync FPs|r")
+            p._fpLbl:SetText("|cfff59e0bOpen a Flight Master to sync FPs|r |cff38bdf8[Alts]|r")
         end
     end
 

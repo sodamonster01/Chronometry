@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.2.1"
+CD.VERSION = "0.3.0"
 CD.Core = {}
 local Core = CD.Core
 
@@ -342,8 +342,14 @@ function Core.InitDB()
     if type(db.sessions) ~= "table" then db.sessions = {} end       -- saved Chronometry sessions (capped 150)
     if type(db.chronicle) ~= "table" then db.chronicle = {} end     -- level-up milestones (capped 200)
     if type(db.charState) ~= "table" then db.charState = {} end     -- [charKey] = { level, levelStartTs, levelActiveSec, lastZone }
+    if type(db.charFaction) ~= "table" then db.charFaction = {} end -- [charKey] = "Alliance" | "Horde" (kept OUT of discoveredFPs so FP counts stay pure)
 
     local charKey = Core.GetPlayerKey()
+    -- Only persist a confirmed faction (GetPlayerFaction defaults to Alliance if the API isn't ready yet)
+    local rawFac = Core.SafeCall(UnitFactionGroup, "player")
+    if rawFac == "Horde" or rawFac == "Alliance" then
+        db.charFaction[charKey] = Core.GetPlayerFaction()
+    end
     if type(db.charState[charKey]) ~= "table" then
         db.charState[charKey] = {
             level = Core.GetPlayerLevel(),
@@ -408,7 +414,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         end
     elseif cmd == "fps" or cmd == "flightmasters" then
         if CD.Travel and CD.Travel.PrintDiscoveredFPs then
-            CD.Travel.PrintDiscoveredFPs()
+            CD.Travel.PrintDiscoveredFPs(rest)
         end
     elseif cmd == "widget" or cmd == "mini" or cmd == "hud" then
         if CD.UI and CD.UI.ToggleWidget then CD.UI.ToggleWidget() end
@@ -438,7 +444,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         print("  /chron zones | dungeons — open Level Compass (Direct vs. Hearth)")
         print("  /chron route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
         print("  /chron pin — compute Direct vs. Fly+Ride vs. Hearth ETA to your World Map Pin (Ctrl+Click)")
-        print("  /chron fps — list discovered vs. missing Flight Masters on this character")
+        print("  /chron fps [all] — list unlocked/missing Flight Masters (or all alts)")
         print("  /chron start | stop — start or save an XP/hr + G/hr + Tempo session")
         print("  /chron boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")
         print("  /chron routes | chronicle — open Flight/Boat Timers or Zone Time & Level Chronicle")
