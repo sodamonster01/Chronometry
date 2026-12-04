@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.4.0"
+CD.VERSION = "0.5.0"
 CD.Core = {}
 local Core = CD.Core
 
@@ -100,6 +100,30 @@ function Core.GetHearthstoneCooldown()
     return 0, true
 end
 
+-- =========================================================================
+-- BREAKER PANEL KEYS (all live in ChronometryDB.settings; true = module ON)
+-- Reused existing keys: showMinimap, showWidget, showFlightBar, showDockPill.
+-- New keys: mapPinRouting, learnFlightPaths, trackTempo, bridgeVigilance, bridgeAzMet.
+-- =========================================================================
+Core.BREAKER_DEFAULTS = {
+    showMinimap      = true,
+    showWidget       = false,  -- existing opt-in default
+    showFlightBar    = true,
+    showDockPill     = false,  -- Boat & Zeppelin HUD stays opt-in OFF
+    mapPinRouting    = true,
+    learnFlightPaths = true,
+    trackTempo       = true,
+    bridgeVigilance  = true,
+    bridgeAzMet      = true,
+}
+
+function Core.IsBreakerOn(key)
+    local s = CD.settings
+    local v = s and s[key]
+    if v == nil then return Core.BREAKER_DEFAULTS[key] == true end
+    return v == true
+end
+
 function Core.GetItemInfo(itemID)
     if C_Item and C_Item.GetItemInfo then
         return C_Item.GetItemInfo(itemID)
@@ -175,6 +199,7 @@ end
 -- Zero hard dependency; gracefully returns nil if the companion addon is off.
 -- =========================================================================
 local function getAzMetRegion()
+    if not Core.IsBreakerOn("bridgeAzMet") then return nil end -- AM Economy & Hotspots breaker
     local adb = _G.AzerothMeteorologyDB
     if type(adb) ~= "table" or type(adb.regions) ~= "table" then return nil end
     local region = (GetCurrentRegionName and Core.SafeCall(GetCurrentRegionName)) or "LOCAL"
@@ -261,6 +286,7 @@ end
 
 -- True when Azeroth Meteorology's read-only Farm Heatmap bridge is loaded
 function Core.HasAMFarmBridge()
+    if not Core.IsBreakerOn("bridgeAzMet") then return false end -- AM Economy & Hotspots breaker
     local br = _G.AzerothMeteorologyBridge
     return type(br) == "table" and type(br.GetTopFarmHotspots) == "function"
 end
@@ -282,6 +308,7 @@ end
 
 -- Returns { ratePerHr, curHourRate, totalMins } for a zone from VigilanceDB.traffic (read-only)
 function Core.GetVigilanceZoneTraffic(zoneName)
+    if not Core.IsBreakerOn("bridgeVigilance") then return nil end -- Vigilance Danger Bridge breaker
     local vdb = _G.VigilanceDB
     if type(vdb) ~= "table" or type(vdb.traffic) ~= "table" then return nil end
     local zrec = vdb.traffic[zoneName]
@@ -318,6 +345,7 @@ end
 
 -- Count Vigilance Rivals previously spotted in a given zone (zero hard dependency)
 function Core.GetVigilanceZoneRivals(zoneName)
+    if not Core.IsBreakerOn("bridgeVigilance") then return 0 end -- Vigilance Danger Bridge breaker
     local vdb = _G.VigilanceDB
     if type(vdb) ~= "table" or type(vdb.seen) ~= "table" or type(zoneName) ~= "string" then return 0 end
     local zNorm = Core.NormKey(zoneName)
@@ -351,6 +379,10 @@ function Core.InitDB()
     if s.showFlightBar == nil then s.showFlightBar = true end
     if s.showWidget == nil then s.showWidget = false end
     if s.showDockPill == nil then s.showDockPill = false end
+    -- Breaker Panel keys added in the modular toggle system (default ON; existing keys above keep their defaults)
+    for _, k in ipairs({ "mapPinRouting", "learnFlightPaths", "trackTempo", "bridgeVigilance", "bridgeAzMet" }) do
+        if type(s[k]) ~= "boolean" then s[k] = Core.BREAKER_DEFAULTS[k] end
+    end
     if type(s.flightBarPos) ~= "table" then s.flightBarPos = { point = "TOP", x = 0, y = -72 } end
     if type(s.dockPillPos) ~= "table" then s.dockPillPos = { point = "TOP", x = 0, y = -108 } end
     if type(s.widgetPos) ~= "table" then s.widgetPos = { point = "TOP", x = 0, y = -36 } end
@@ -445,6 +477,8 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         if CD.UI and CD.UI.ToggleWidget then CD.UI.ToggleWidget() end
     elseif cmd == "dock" or cmd == "pill" or cmd == "boathud" then
         if CD.UI and CD.UI.ToggleDockPill then CD.UI.ToggleDockPill() end
+    elseif cmd == "breakers" or cmd == "breaker" or cmd == "settings" or cmd == "config" or cmd == "options" then
+        if CD.UI and CD.UI.OpenBreakerPanel then CD.UI.OpenBreakerPanel() end
     elseif cmd == "minimap" then
         if CD.settings then
             CD.settings.showMinimap = not CD.settings.showMinimap
@@ -464,6 +498,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
     else
         print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " — Wayfinding, Route Timing & Leveling Pace:")
         print("  /chron — toggle Chronometry dashboard")
+        print("  /chron breakers | settings — open the Breaker Panel (flip any module ON/OFF)")
         print("  /chron widget — toggle compact XP/hr + Gold/hr HUD widget")
         print("  /chron dock — toggle floating Boat & Zeppelin Countdown HUD")
         print("  /chron zones | dungeons — open Level Compass (Direct vs. Hearth)")

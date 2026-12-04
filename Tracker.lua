@@ -394,6 +394,10 @@ function Tracker.StartSession(label)
         print("|cff34d399[Chronometry]|r Session already running in " .. tostring(activeSession.zone) .. ". Use /chron stop to save it.")
         return activeSession
     end
+    if not Core.IsBreakerOn("trackTempo") then
+        print("|cff34d399[Chronometry]|r Tempo & Session Tracking is |cff94a3b8OFF|r. Turn it on in /chron breakers to record sessions.")
+        return nil
+    end
     local _, charName = Core.GetPlayerKey()
     activeSession = {
         startedAt = time(),
@@ -568,6 +572,9 @@ local function onOneSecondTick()
         CD.Notify("FLIGHT_TICK", Tracker.GetActiveFlight())
     end
 
+    -- Tempo & Session Tracking breaker OFF: no Active/Transit/Town, zone-time or level-time accumulation
+    if not Core.IsBreakerOn("trackTempo") then return end
+
     -- Classify this second into ACTIVE / TRANSIT / TOWN
     local inCombat = (Core.SafeCall(UnitAffectingCombat, "player") == true)
     if inCombat then
@@ -654,12 +661,20 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
     if not CD.db then return end
 
     if event == "TAXIMAP_OPENED" then
-        C_Timer.After(0.15, scanDiscoveredFlightMasters)
+        -- Auto-Learn Flight Paths breaker
+        if Core.IsBreakerOn("learnFlightPaths") then
+            C_Timer.After(0.15, scanDiscoveredFlightMasters)
+        end
         return
     elseif event == "USER_WAYPOINT_UPDATED" then
-        CD.Notify("WAYPOINT_UPDATED")
+        -- Map Pin Auto-Routing breaker (OFF: no auto re-route on Ctrl+Click pin changes)
+        if Core.IsBreakerOn("mapPinRouting") then
+            CD.Notify("WAYPOINT_UPDATED")
+        end
         return
     end
+
+    local tempoOn = Core.IsBreakerOn("trackTempo")
 
     if event == "PLAYER_ENTERING_WORLD" then
         lastXP = Core.SafeCall(UnitXP, "player") or 0
@@ -696,7 +711,7 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
         lastXPMax = curMax
         lastLevel = curLvl
 
-        if delta > 0 then
+        if delta > 0 and tempoOn then
             lastCombatOrLootAt = GetTime()
             table.insert(xpEvents, { t = GetTime(), xp = delta })
             bgPace.xp = (bgPace.xp or 0) + delta
@@ -709,7 +724,7 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
         end
 
     elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
-        if type(arg1) == "string" and (not Core.IsSecret(arg1)) then
+        if tempoOn and type(arg1) == "string" and (not Core.IsSecret(arg1)) then
             local xpAmt = tonumber(arg1:match("(%d+)%s+experience"))
             if xpAmt and xpAmt > 0 and arg1:find("dies", 1, true) then
                 lastCombatOrLootAt = GetTime()
@@ -725,7 +740,7 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
         end
 
     elseif event == "CHAT_MSG_LOOT" then
-        if type(arg1) == "string" and (not Core.IsSecret(arg1)) then
+        if tempoOn and type(arg1) == "string" and (not Core.IsSecret(arg1)) then
             if arg1:find("^You receive loot:") or arg1:find("^You receive item:") then
                 lastCombatOrLootAt = GetTime()
                 local itemID = tonumber(arg1:match("Hitem:(%d+)"))
@@ -747,7 +762,7 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
         local curM = Core.SafeCall(GetMoney) or 0
         local diff = curM - lastMoney
         lastMoney = curM
-        if diff > 0 and not isAtMoneyVendorUI() then
+        if tempoOn and diff > 0 and not isAtMoneyVendorUI() then
             bgPace.coinCopper = (bgPace.coinCopper or 0) + diff
             if activeSession then
                 activeSession.coinCopper = (activeSession.coinCopper or 0) + diff
@@ -763,6 +778,16 @@ evFrame:SetScript("OnEvent", function(_, event, arg1)
         local activeSec = (cs and cs.levelActiveSec) or 0
         local prevMaxXP = math.max(1, lastXPMax or 1)
         local avgXPHr = (activeSec >= 60) and math.floor((prevMaxXP / (activeSec / 3600)) + 0.5) or 0
+
+        -- Tempo & Session Tracking breaker OFF: no Chronicle entry, but re-baseline the level timer
+        if not tempoOn then
+            if type(cs) == "table" then
+                cs.level = newLvl
+                cs.levelStartTs = now
+                cs.levelActiveSec = 0
+            end
+            return
+        end
 
         table.insert(CD.db.chronicle, {
             t = now,

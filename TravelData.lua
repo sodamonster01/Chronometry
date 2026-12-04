@@ -1207,6 +1207,10 @@ function Travel.RouteToFarmHotspot(spot)
 end
 
 function Travel.PrintFarmHotspots(limit)
+    if not Core.IsBreakerOn("bridgeAzMet") then
+        print("|cff34d399[Chronometry]|r AM Economy & Hotspots is |cff94a3b8OFF|r. Turn it on in /chron breakers to read AzMet hotspots.")
+        return
+    end
     if not Core.HasAMFarmBridge() then
         print("|cff34d399[Chronometry]|r Farm hotspots need |cff38bdf8Azeroth Meteorology|r enabled (it maps live silver/hr as you farm).")
         return

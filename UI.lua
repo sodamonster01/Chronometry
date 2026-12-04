@@ -386,6 +386,15 @@ local function refreshWidget()
         return
     end
     local w = buildWidgetFrame()
+    if not Core.IsBreakerOn("trackTempo") then
+        -- Tempo & Session Tracking breaker OFF: no live pace to show
+        styleBox(w, COLORS.bg, COLORS.border)
+        w._txt:SetText("|cff94a3b8Tempo tracking OFF|r  |cff64748b·  /chron breakers|r")
+        local twOff = (w._txt.GetStringWidth and w._txt:GetStringWidth()) or 170
+        w:SetWidth(math.max(168, math.floor(twOff + 24)))
+        w:Show()
+        return
+    end
     local st = Tracker.GetLiveStats()
     local bc = st.isExplicit and COLORS.emerald or COLORS.border
     styleBox(w, COLORS.bg, bc)
@@ -402,6 +411,7 @@ function UI.ToggleWidget()
     CD.settings.showWidget = not CD.settings.showWidget
     refreshWidget()
     if mainFrame and mainFrame:IsShown() then UI.Refresh() end
+    if UI.RefreshBreakerPanel then UI.RefreshBreakerPanel() end
     print("|cff34d399[Chronometry]|r Compact Widget Mode: " .. (CD.settings.showWidget and "ON (Shift-Drag to move)" or "OFF"))
 end
 
@@ -541,6 +551,11 @@ local HOTSPOT_AVAIL_RECHECK = 30
 local HOTSPOT_MODAL_LIMIT = 10
 
 local function refreshHotspotAvailability(force)
+    -- AM Economy & Hotspots breaker OFF: never show HOTSPOTS (bypasses the 30s cache)
+    if not Core.IsBreakerOn("bridgeAzMet") then
+        hotspotAvail = false
+        return false
+    end
     local now = GetTime and GetTime() or time()
     if not force and (now - hotspotAvailT) < HOTSPOT_AVAIL_RECHECK then return hotspotAvail end
     hotspotAvailT = now
@@ -805,6 +820,42 @@ local function makeKPICard(parent, title, accent)
     return c
 end
 
+-- Breaker Panel palette (single table keeps the main chunk's local count low)
+local BRK = {
+    onTrack   = { 0.10, 0.56, 0.34, 0.95 },
+    onBorder  = { 0.20, 0.85, 0.52, 1 },
+    offTrack  = { 0.16, 0.18, 0.22, 0.95 },
+    offBorder = { 0.35, 0.38, 0.44, 0.90 },
+    bg        = { 0.028, 0.040, 0.046, 0.97 },  -- obsidian
+    hdrBg     = { 0.040, 0.090, 0.072, 0.98 },  -- deep emerald
+    edge      = { 0.12, 0.42, 0.30, 1.00 },
+    card      = { 0.055, 0.075, 0.098, 0.95 },
+    cardHi    = { 0.065, 0.120, 0.105, 0.98 },
+    gear      = { 0.76, 0.88, 0.83, 1 },        -- emerald-tinted silver
+    gearHot   = { 0.30, 1.00, 0.66, 1 },        -- bright emerald
+}
+
+-- Header gear (Breaker Panel) handlers: hoisted, shared, no per-build closures
+local function hdrGear_OnClick()
+    if UI.ToggleBreakerPanel then UI.ToggleBreakerPanel() end
+end
+
+local function hdrGear_OnEnter(self)
+    if self._tex then self._tex:SetVertexColor(BRK.gearHot[1], BRK.gearHot[2], BRK.gearHot[3], 1) end
+    self:SetBackdropBorderColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+    GameTooltip:AddLine("Breaker Panel", 0.20, 0.85, 0.56)
+    GameTooltip:AddLine("Flip any Chronometry module ON or OFF.", 0.85, 0.90, 0.95, true)
+    GameTooltip:AddLine("/chron breakers", 0.50, 0.58, 0.68)
+    GameTooltip:Show()
+end
+
+local function hdrGear_OnLeave(self)
+    if self._tex then self._tex:SetVertexColor(BRK.gear[1], BRK.gear[2], BRK.gear[3], 1) end
+    self:SetBackdropBorderColor(COLORS.border[1], COLORS.border[2], COLORS.border[3], 1)
+    GameTooltip:Hide()
+end
+
 local function buildMainFrame()
     if mainFrame then return mainFrame end
     local f = CreateFrame("Frame", "ChronometryFrame", UIParent, "BackdropTemplate")
@@ -844,6 +895,23 @@ local function buildMainFrame()
     local closeBtn = makeButton(hdr, "×", 22, 20, function() f:Hide() end)
     closeBtn:SetPoint("RIGHT", -6, 0)
 
+    -- Breaker Panel gear (22x20, 4px left of close); session/widget/boat buttons chain off it
+    local gearBtn = CreateFrame("Button", nil, hdr, "BackdropTemplate")
+    gearBtn:SetSize(22, 20)
+    gearBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+    styleBox(gearBtn, COLORS.panel, COLORS.border)
+    local gearTex = gearBtn:CreateTexture(nil, "ARTWORK")
+    gearTex:SetSize(14, 14)
+    gearTex:SetPoint("CENTER", 0, 0)
+    gearTex:SetTexture("Interface\\Buttons\\UI-OptionsButton")
+    gearTex:SetVertexColor(BRK.gear[1], BRK.gear[2], BRK.gear[3], 1)
+    gearBtn._tex = gearTex
+    gearBtn:RegisterForClicks("LeftButtonUp")
+    gearBtn:SetScript("OnClick", hdrGear_OnClick)
+    gearBtn:SetScript("OnEnter", hdrGear_OnEnter)
+    gearBtn:SetScript("OnLeave", hdrGear_OnLeave)
+    f._gearBtn = gearBtn
+
     local sessHdrBtn = makeButton(hdr, "START SESSION", 104, 20, function()
         if Tracker.IsSessionActive() then
             Tracker.StopSession()
@@ -852,7 +920,7 @@ local function buildMainFrame()
         end
         UI.Refresh()
     end)
-    sessHdrBtn:SetPoint("RIGHT", closeBtn, "LEFT", -8, 0)
+    sessHdrBtn:SetPoint("RIGHT", gearBtn, "LEFT", -6, 0)
     f._sessHdrBtn = sessHdrBtn
 
     local widgetHdrBtn = makeButton(hdr, "WIDGET", 62, 20, function()
@@ -1431,7 +1499,8 @@ local function refreshCompassTab(p)
         Core.GetCurrentZone(), bind, hStatus))
 
     -- Live World Map Pin Banner (auto-shows when a Ctrl+Click map pin exists)
-    local pinR = Travel.ComputeMapPinRoute and Travel.ComputeMapPinRoute() or nil
+    -- Map Pin Auto-Routing breaker OFF: no banner, no pin route computation
+    local pinR = (Core.IsBreakerOn("mapPinRouting") and Travel.ComputeMapPinRoute) and Travel.ComputeMapPinRoute() or nil
     if p._pinBar and p._cHdr and p._cScroll then
         if pinR and pinR.pin then
             p._pinBar._pinRoute = pinR
@@ -1599,7 +1668,8 @@ local function refreshSessionsTab(p)
     k[1]._sub:SetText(st.dingSec and ("Ding in " .. Core.FormatDuration(st.dingSec)) or ("Session XP: " .. Core.FormatXP(st.xp)))
 
     k[2]._val:SetText(Core.FormatGold(st.gph, true) .. " / hr")
-    k[2]._sub:SetText("Looted: " .. Core.FormatGold(st.lootCopper, true) .. " (AzMet prices)")
+    k[2]._sub:SetText("Looted: " .. Core.FormatGold(st.lootCopper, true)
+        .. (Core.IsBreakerOn("bridgeAzMet") and " (AzMet prices)" or " (vendor prices)"))
 
     k[3]._val:SetText(string.format("%d%% ACTIVE", st.activePct))
     k[3]._sub:SetText(string.format("Transit %d%% · Town %d%%", st.transitPct, st.townPct))
@@ -1869,7 +1939,8 @@ function UI.Refresh()
     end
     local sessOn = Tracker.IsSessionActive()
     f._sessHdrBtn:SetActive(sessOn)
-    f._sessHdrBtn._label:SetText(sessOn and "STOP SESSION" or "START SESSION")
+    f._sessHdrBtn._label:SetText(sessOn and "STOP SESSION"
+        or (Core.IsBreakerOn("trackTempo") and "START SESSION" or "TRACKING OFF"))
     if f._widgetHdrBtn then
         f._widgetHdrBtn:SetActive(CD.settings and CD.settings.showWidget == true)
     end
@@ -2039,6 +2110,401 @@ function UI.ToggleDockPill()
     CD.settings.showDockPill = not CD.settings.showDockPill
     refreshDockPill()
     if mainFrame and mainFrame:IsShown() then UI.Refresh() end
+    if UI.RefreshBreakerPanel then UI.RefreshBreakerPanel() end
+end
+
+-- =========================================================================
+-- 5. BREAKER PANEL (Modular ON/OFF switch for every Chronometry module)
+-- =========================================================================
+-- Every key is a real ChronometryDB.settings boolean read by the feature it names.
+-- Reused existing keys: showMinimap, showWidget, showFlightBar, showDockPill.
+local BREAKER_DEFS = {
+    { section = "HUD & WIDGETS" },
+    {
+        key  = "showMinimap",
+        name = "Minimap Icon",
+        desc = "The round CHR button on the minimap ring. Left-click opens the dashboard, Shift-click toggles the Tempo Widget, right-click starts or stops a session, drag to move it.",
+        off  = "The minimap button hides at once. Use /chron or the dashboard gear icon instead.",
+        cmd  = "/chron minimap",
+    },
+    {
+        key  = "showWidget",
+        name = "Compact Tempo Widget",
+        desc = "The small floating XP/h · Gold/h pill. Left-click opens Chronometry, right-click starts or stops a session, Shift-drag to move it.",
+        off  = "The widget hides at once and stops refreshing. Pace is still tracked while Tempo & Session Tracking is ON.",
+        cmd  = "/chron widget",
+    },
+    {
+        key  = "showFlightBar",
+        name = "In-Flight Progress Bar",
+        desc = "The slim bar that appears while you ride a flight path: origin -> destination, a progress fill and time left (CAL = measured, EST = estimated).",
+        off  = "The bar hides at once and no longer appears when you take a flight. Flight times are still measured and saved.",
+    },
+    {
+        key  = "showDockPill",
+        name = "Boat & Zeppelin HUD",
+        desc = "Opt-in floating countdown pill for the nearest boat, zeppelin or tram: time to next departure, AT DOCK NOW, and a Mark Docked button. OFF by default.",
+        off  = "The pill hides at once. Boat timers still calibrate when you cross and stay visible in the Flights & Boats tab.",
+        cmd  = "/chron dock",
+    },
+    { section = "TRAVEL & TRACKING" },
+    {
+        key  = "mapPinRouting",
+        name = "Map Pin Auto-Routing",
+        desc = "Ctrl+Click the World Map to drop a pin and the Zone Compass shows a live MAP PIN banner: Direct vs. Hearth ETA, missing Flight Masters and path danger. It re-routes whenever the pin moves.",
+        off  = "The banner hides at once and pin changes no longer trigger a re-route. /chron pin still prints a route when you ask.",
+        cmd  = "/chron pin",
+    },
+    {
+        key  = "learnFlightPaths",
+        name = "Auto-Learn Flight Paths",
+        desc = "Each time you open a Flight Master, records which flight paths this character has unlocked. The route planner uses this to skip flights you don't have and to flag [NO FP].",
+        off  = "Opening a Flight Master no longer records new nodes. Paths already learned are kept and still used for routing.",
+        cmd  = "/chron fps",
+    },
+    {
+        key  = "trackTempo",
+        name = "Tempo & Session Tracking",
+        desc = "Records XP/hr, projected Gold/hr, kills, Active / Transit / Town time, time per zone, Start/Stop sessions and Level-Up Chronicle entries.",
+        off  = "Nothing new is recorded and a running session is stopped and saved. Saved sessions, zone time and the Chronicle are kept. Flight timing is unaffected.",
+        cmd  = "/chron start  ·  /chron stop",
+    },
+    { section = "CROSS-ADDON SYNERGY" },
+    {
+        key  = "bridgeVigilance",
+        name = "Vigilance Danger Bridge",
+        desc = "Reads Vigilance enemy-traffic and Rival data (read-only) to add PvP danger tags: the PAYBACK / PVP column, Path PvP on the map pin banner, and route danger on farm hotspots.",
+        off  = "Chronometry stops reading Vigilance data and every PvP danger tag disappears. Vigilance itself is not affected.",
+    },
+    {
+        key  = "bridgeAzMet",
+        name = "AM Economy & Hotspots",
+        desc = "Reads Azeroth Meteorology data (read-only): live AH prices for loot value in Gold/hr, zone farm G/hr and top mob EV in the Compass, and the HOTSPOTS button with travel ETA.",
+        off  = "The HOTSPOTS button hides at once and no AzMet data is read. Loot is valued at vendor price. Azeroth Meteorology itself is not affected.",
+        cmd  = "/chron heat",
+    },
+}
+
+-- MINIMAL = main route planner window only (Tempo & Session Tracking is left as it is)
+local BREAKER_MINIMAL_OFF = {
+    "showWidget", "showFlightBar", "showDockPill",
+    "mapPinRouting", "bridgeVigilance", "bridgeAzMet",
+}
+local BREAKER_MINIMAL_ON = { "showMinimap", "learnFlightPaths" }
+
+local breakerPanel = nil
+
+local function setBreaker(key, value)
+    if not CD.settings or type(key) ~= "string" then return end
+    CD.settings[key] = value and true or false
+end
+
+local function paintBreakerRow(row)
+    local def = row and row._def
+    if not def then return end
+    local on = Core.IsBreakerOn(def.key)
+    local sw = row._switch
+    local tr = on and BRK.onTrack or BRK.offTrack
+    local bd = on and BRK.onBorder or BRK.offBorder
+    sw:SetBackdropColor(tr[1], tr[2], tr[3], tr[4])
+    sw:SetBackdropBorderColor(bd[1], bd[2], bd[3], bd[4])
+    sw._thumb:ClearAllPoints()
+    sw._txt:ClearAllPoints()
+    if on then
+        sw._thumb:SetPoint("RIGHT", sw, "RIGHT", -3, 0)
+        sw._thumb:SetVertexColor(0.93, 1.00, 0.95, 1)
+        sw._thumbEdge:SetVertexColor(0.05, 0.30, 0.18, 1)
+        sw._txt:SetPoint("LEFT", sw, "LEFT", 7, 0)
+        sw._txt:SetText("ON")
+        sw._txt:SetTextColor(0.92, 1.00, 0.95, 1)
+        row._name:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
+    else
+        sw._thumb:SetPoint("LEFT", sw, "LEFT", 3, 0)
+        sw._thumb:SetVertexColor(0.46, 0.49, 0.55, 1)
+        sw._thumbEdge:SetVertexColor(0.10, 0.11, 0.14, 1)
+        sw._txt:SetPoint("RIGHT", sw, "RIGHT", -7, 0)
+        sw._txt:SetText("OFF")
+        sw._txt:SetTextColor(0.62, 0.66, 0.72, 1)
+        row._name:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    end
+end
+
+local function refreshBreakerPanel()
+    if not breakerPanel or not breakerPanel:IsShown() then return end
+    local onCnt, total = 0, 0
+    for _, row in ipairs(breakerPanel._rows) do
+        paintBreakerRow(row)
+        total = total + 1
+        if Core.IsBreakerOn(row._key) then onCnt = onCnt + 1 end
+    end
+    breakerPanel._count:SetText(string.format("|cff34d399%d ON|r  ·  |cff94a3b8%d OFF|r", onCnt, total - onCnt))
+end
+
+-- Enforce every breaker on live frames/state immediately. All frames touched are
+-- Chronometry-owned, non-secure frames, so this is safe in or out of combat.
+local function applyBreakersCore()
+    if not CD.settings then return end
+
+    ensureMinimapButton()                            -- Minimap Icon
+    refreshWidget()                                  -- Compact Tempo Widget (+ Tempo OFF state)
+    updateFlightBar(Tracker.GetActiveFlight())       -- In-Flight Progress Bar (shows now if mid-flight)
+    refreshDockPill()                                -- Boat & Zeppelin HUD
+
+    -- Tempo & Session Tracking: OFF stops and saves any running session
+    if not Core.IsBreakerOn("trackTempo") and Tracker.IsSessionActive() then
+        Tracker.StopSession()
+    end
+
+    -- AM Economy & Hotspots (+ Vigilance danger on hotspot rows): bust the 30s cache
+    local hotOn = refreshHotspotAvailability(true)
+    if hotspotModal and hotspotModal:IsShown() then
+        if hotOn then populateHotspotModal(hotspotModal) else hotspotModal:Hide() end
+    end
+
+    -- Map Pin banner, Compass PvP/AzMet columns, HOTSPOTS button, header labels
+    if mainFrame and mainFrame:IsShown() then UI.Refresh() end
+end
+
+local function applyBreakers()
+    local ok, err = pcall(applyBreakersCore)
+    if not ok then
+        print("|cfff87171[Chronometry]|r Breaker apply error: " .. tostring(err))
+    end
+    refreshBreakerPanel()
+end
+
+local function breakerRow_OnEnter(self)
+    local def = self._def
+    if not def then return end
+    self:SetBackdropColor(BRK.cardHi[1], BRK.cardHi[2], BRK.cardHi[3], BRK.cardHi[4])
+    self:SetBackdropBorderColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+    local on = Core.IsBreakerOn(def.key)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:AddDoubleLine(def.name, on and "[ON]" or "[OFF]",
+        0.20, 0.85, 0.56,
+        on and 0.20 or 0.62, on and 0.85 or 0.66, on and 0.52 or 0.72)
+    GameTooltip:AddLine(def.desc, 0.85, 0.90, 0.95, true)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddLine("When OFF: " .. def.off, 0.96, 0.62, 0.42, true)
+    GameTooltip:AddLine("Slash: " .. (def.cmd or "/chron breakers"), 0.22, 0.74, 0.97, true)
+    GameTooltip:AddLine("Click anywhere on this row to flip it.", 0.50, 0.58, 0.68)
+    GameTooltip:Show()
+end
+
+local function breakerRow_OnLeave(self)
+    self:SetBackdropColor(BRK.card[1], BRK.card[2], BRK.card[3], BRK.card[4])
+    self:SetBackdropBorderColor(COLORS.border[1], COLORS.border[2], COLORS.border[3], 1)
+    GameTooltip:Hide()
+end
+
+local function breakerRow_OnClick(self)
+    local key = self._key
+    if not key or not CD.settings then return end
+    setBreaker(key, not Core.IsBreakerOn(key))
+    applyBreakers()
+    if GameTooltip.IsOwned and GameTooltip:IsOwned(self) then breakerRow_OnEnter(self) end
+end
+
+local function breakerAllOn_OnClick()
+    for _, def in ipairs(BREAKER_DEFS) do
+        if def.key then setBreaker(def.key, true) end
+    end
+    applyBreakers()
+    print("|cff34d399[Chronometry]|r Breaker Panel: |cff34d399ALL modules ON|r.")
+end
+
+local function breakerMinimal_OnClick()
+    for _, k in ipairs(BREAKER_MINIMAL_OFF) do setBreaker(k, false) end
+    for _, k in ipairs(BREAKER_MINIMAL_ON) do setBreaker(k, true) end
+    applyBreakers()
+    print("|cff34d399[Chronometry]|r Breaker Panel: |cff94a3b8MINIMAL|r. Route planner window, minimap icon and flight path learning only.")
+end
+
+local function breakerAllOn_OnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("ALL ON", 0.20, 0.85, 0.56)
+    GameTooltip:AddLine("Turns every breaker ON (including the opt-in Widget and Boat HUD) and applies it right away.", 0.85, 0.90, 0.95, true)
+    GameTooltip:Show()
+end
+
+local function breakerMinimal_OnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("MINIMAL", 0.20, 0.85, 0.56)
+    GameTooltip:AddLine("Strips Chronometry down to the main route planner window.", 0.85, 0.90, 0.95, true)
+    GameTooltip:AddLine("OFF: Tempo Widget, In-Flight Bar, Boat HUD, Map Pin Auto-Routing, Vigilance Danger Bridge, AM Economy & Hotspots.", 0.96, 0.62, 0.42, true)
+    GameTooltip:AddLine("ON: Minimap Icon, Auto-Learn Flight Paths. Tempo & Session Tracking stays as it is.", 0.20, 0.85, 0.52, true)
+    GameTooltip:Show()
+end
+
+local function breakerClose_OnClick()
+    if breakerPanel then breakerPanel:Hide() end
+end
+
+local function breakerPanel_OnShow()
+    refreshBreakerPanel()
+end
+
+local function buildBreakerPanel()
+    if breakerPanel then return breakerPanel end
+    local f = CreateFrame("Frame", "ChronometryBreakerPanel", UIParent, "BackdropTemplate")
+    f:SetSize(450, 460)
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
+    f:SetFrameStrata("DIALOG")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    styleBox(f, BRK.bg, COLORS.emerald)
+    tinsert(UISpecialFrames, "ChronometryBreakerPanel")
+
+    local hdr = CreateFrame("Frame", nil, f, "BackdropTemplate")
+    hdr:SetHeight(28)
+    hdr:SetPoint("TOPLEFT", 1, -1)
+    hdr:SetPoint("TOPRIGHT", -1, -1)
+    styleBox(hdr, BRK.hdrBg, BRK.edge)
+
+    local title = hdr:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("LEFT", 10, 0)
+    title:SetFont(STANDARD_TEXT_FONT, 11, "OUTLINE")
+    title:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+    title:SetText("CHRONOMETRY // BREAKER PANEL")
+
+    local closeBtn = makeButton(hdr, "×", 20, 18, breakerClose_OnClick)
+    closeBtn:SetPoint("RIGHT", -5, 0)
+
+    local minimalBtn = makeButton(hdr, "MINIMAL", 58, 18, breakerMinimal_OnClick)
+    minimalBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
+    minimalBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+    minimalBtn:HookScript("OnEnter", breakerMinimal_OnEnter)
+    minimalBtn:HookScript("OnLeave", hideTooltip)
+
+    local allOnBtn = makeButton(hdr, "ALL ON", 50, 18, breakerAllOn_OnClick)
+    allOnBtn:SetPoint("RIGHT", minimalBtn, "LEFT", -4, 0)
+    allOnBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+    allOnBtn:HookScript("OnEnter", breakerAllOn_OnEnter)
+    allOnBtn:HookScript("OnLeave", hideTooltip)
+
+    local sub = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    sub:SetPoint("TOPLEFT", 12, -36)
+    sub:SetPoint("RIGHT", -12, 0)
+    sub:SetJustifyH("LEFT")
+    sub:SetFont(STANDARD_TEXT_FONT, 9, "")
+    sub:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    sub:SetText("Green = ON  ·  Grey = OFF  ·  Hover any row for full description")
+
+    local sf = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    sf:SetPoint("TOPLEFT", 10, -52)
+    sf:SetPoint("BOTTOMRIGHT", -30, 26)
+    if sf.SetClipsChildren then sf:SetClipsChildren(true) end
+    local content = CreateFrame("Frame", nil, sf)
+    content:SetSize(410, 1)
+    sf:SetScrollChild(content)
+
+    f._rows = {}
+    local y = 0
+    for _, def in ipairs(BREAKER_DEFS) do
+        if def.section then
+            local sh = content:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            sh:SetPoint("TOPLEFT", 4, -(y + 7))
+            sh:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
+            sh:SetTextColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            sh:SetText(def.section)
+            local ln = content:CreateTexture(nil, "ARTWORK")
+            ln:SetTexture("Interface\\Buttons\\WHITE8X8")
+            ln:SetVertexColor(BRK.edge[1], BRK.edge[2], BRK.edge[3], 0.85)
+            ln:SetHeight(1)
+            ln:SetPoint("LEFT", sh, "RIGHT", 8, 0)
+            ln:SetPoint("RIGHT", content, "RIGHT", -4, 0)
+            y = y + 24
+        else
+            local row = CreateFrame("Button", nil, content, "BackdropTemplate")
+            row:SetHeight(32)
+            row:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+            row:SetPoint("TOPRIGHT", content, "TOPRIGHT", 0, -y)
+            styleBox(row, BRK.card, COLORS.border)
+            row:RegisterForClicks("LeftButtonUp")
+            row._key = def.key
+            row._def = def
+
+            local nm = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+            nm:SetPoint("LEFT", 12, 0)
+            nm:SetPoint("RIGHT", -72, 0)
+            nm:SetJustifyH("LEFT")
+            nm:SetWordWrap(false)
+            nm:SetFont(STANDARD_TEXT_FONT, 11, "")
+            nm:SetText(def.name)
+            row._name = nm
+
+            -- Tactile switch: mouse-transparent so the whole row (switch included) is one click target
+            local sw = CreateFrame("Frame", nil, row, "BackdropTemplate")
+            sw:SetSize(54, 20)
+            sw:SetPoint("RIGHT", -10, 0)
+            sw:EnableMouse(false)
+            styleBox(sw, BRK.offTrack, BRK.offBorder)
+            local edge = sw:CreateTexture(nil, "ARTWORK")
+            edge:SetTexture("Interface\\Buttons\\WHITE8X8")
+            edge:SetSize(16, 16)
+            local thumb = sw:CreateTexture(nil, "OVERLAY")
+            thumb:SetTexture("Interface\\Buttons\\WHITE8X8")
+            thumb:SetSize(14, 14)
+            edge:SetPoint("CENTER", thumb, "CENTER", 0, 0)
+            local txt = sw:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            txt:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+            sw._thumb = thumb
+            sw._thumbEdge = edge
+            sw._txt = txt
+            row._switch = sw
+
+            row:SetScript("OnClick", breakerRow_OnClick)
+            row:SetScript("OnEnter", breakerRow_OnEnter)
+            row:SetScript("OnLeave", breakerRow_OnLeave)
+            table.insert(f._rows, row)
+            y = y + 34
+        end
+    end
+    content:SetHeight(y + 2)
+
+    local foot = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    foot:SetPoint("BOTTOMLEFT", 12, 9)
+    foot:SetFont(STANDARD_TEXT_FONT, 9, "")
+    foot:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    foot:SetText("Flips apply instantly and persist across /reload.")
+
+    local count = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    count:SetPoint("BOTTOMRIGHT", -12, 9)
+    count:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
+    f._count = count
+
+    f:SetScript("OnShow", breakerPanel_OnShow)
+    f:Hide()
+    breakerPanel = f
+    return f
+end
+
+UI.ApplyBreakers = applyBreakers
+
+function UI.RefreshBreakerPanel()
+    refreshBreakerPanel()
+end
+
+function UI.OpenBreakerPanel()
+    if not CD.settings then return end
+    local f = buildBreakerPanel()
+    if not f:IsShown() then f:Show() end
+    f:Raise()
+    refreshBreakerPanel()
+end
+
+function UI.ToggleBreakerPanel()
+    local f = buildBreakerPanel()
+    if f:IsShown() then
+        f:Hide()
+    else
+        UI.OpenBreakerPanel()
+    end
 end
 
 -- Periodic 2s UI refresh ONLY while the Chronometry dashboard, Widget, or Boat HUD is active
@@ -2069,6 +2535,7 @@ CD.Subscribe(function(event, payload)
         ensureUITicker()
     elseif event == "MINIMAP_TOGGLE" then
         ensureMinimapButton()
+        refreshBreakerPanel()
     elseif event == "POSITIONS_RESET" then
         ensureMinimapButton()
         if flightBar then
