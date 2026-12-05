@@ -469,6 +469,14 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         if CD.Travel and CD.Travel.PrintFarmHotspots then
             CD.Travel.PrintFarmHotspots(5)
         end
+    elseif cmd == "zonemap" then
+        if CD.ZoneHeat then
+            if rest:lower():match("^%s*status%s*$") then
+                CD.ZoneHeat.Status()
+            else
+                CD.ZoneHeat.Toggle()
+            end
+        end
     elseif cmd == "fps" or cmd == "flightmasters" then
         if CD.Travel and CD.Travel.PrintDiscoveredFPs then
             CD.Travel.PrintDiscoveredFPs(rest)
@@ -505,6 +513,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         print("  /chron route <name> — print quickest Direct vs. Hearth path to any zone/dungeon")
         print("  /chron pin — compute Direct vs. Fly+Ride vs. Hearth ETA to your World Map Pin (Ctrl+Click)")
         print("  /chron heat — top 5 AzMet live farm hotspots (s/hr) with travel ETA from here")
+        print("  /chron zonemap [status] — toggle the zone-time overlay or report map diagnostics")
         print("  /chron fps [all] — list unlocked/missing Flight Masters (or all alts)")
         print("  /chron start | stop — start or save an XP/hr + G/hr + Tempo session")
         print("  /chron boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")

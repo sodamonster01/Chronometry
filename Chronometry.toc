@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Chronometry
-## Notes: Classic wayfinding, Direct vs. Hearth route planner, World Map Pin (Ctrl+Click) auto-routing, Per-Character Flight Master memory, opt-in Boat & Zeppelin Countdown HUD, Vigilance Path Danger synergy, level-aware Zone/Dungeon Compass, XP/hr & AzMet-linked Gold/hr sessions, Active/Transit/Town tempo meter, and Leveling Chronicle for WoW: Forever.
+## Notes: Classic wayfinding, Direct vs. Hearth route planner, World Map Pin (Ctrl+Click) auto-routing, Per-Character Flight Master memory, opt-in Boat & Zeppelin Countdown HUD, Vigilance Path Danger synergy, level-aware Zone/Dungeon Compass, XP/hr & AzMet-linked Gold/hr sessions, Active/Transit/Town tempo meter, and Leveling Chronicle with an optional continent zone-time map for WoW: Forever.
 ## Author: Vaehl & Vane (Gemini)
 ## Version: 0.5.0
 ## SavedVariables: ChronometryDB
@@ -11,3 +11,4 @@ Core.lua
 TravelData.lua
 Tracker.lua
 UI.lua
+ZoneHeat.lua

@@ -967,8 +967,24 @@ local function buildMainFrame()
         prevT = tb
     end
 
+    local zoneMapBtn = makeButton(tabBar, "ZONE MAP", 80, 22, function()
+        if CD.ZoneHeat then CD.ZoneHeat.Toggle() end
+    end)
+    zoneMapBtn:SetPoint("LEFT", prevT, "RIGHT", 10, 0)
+    zoneMapBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Chronicle zone-time map", 0.20, 0.85, 0.56)
+        GameTooltip:AddLine("Toggle the shared Chronicle ledger overlay on Kalimdor and Eastern Kingdoms. Use /chron zonemap status for diagnostics.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    zoneMapBtn:HookScript("OnLeave", hideTooltip)
+    f._zoneMapBtn = zoneMapBtn
+
     local statusLbl = tabBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    statusLbl:SetPoint("LEFT", zoneMapBtn, "RIGHT", 6, 0)
     statusLbl:SetPoint("RIGHT", -2, 0)
+    statusLbl:SetJustifyH("RIGHT")
+    statusLbl:SetWordWrap(false)
     statusLbl:SetFont(STANDARD_TEXT_FONT, 9, "")
     statusLbl:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
     f._statusLbl = statusLbl
@@ -1934,6 +1950,7 @@ end
 function UI.Refresh()
     if not mainFrame or not mainFrame:IsShown() or not CD.db then return end
     local f = mainFrame
+    f._zoneMapBtn:SetActive(CD.settings and CD.settings.showZoneHeat == true)
     for id, btn in pairs(f._tabs) do
         btn:SetActive(id == activeTab)
     end
