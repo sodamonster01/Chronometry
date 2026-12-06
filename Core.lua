@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.7.0"
+CD.VERSION = "0.8.0"
 CD.Core = {}
 local Core = CD.Core
 
@@ -470,6 +470,24 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("ROUTES") end
     elseif cmd == "chronicle" or cmd == "log" or cmd == "time" then
         if CD.UI and CD.UI.OpenTab then CD.UI.OpenTab("CHRONICLE") end
+    elseif cmd == "goals" or cmd == "notes" or cmd == "todo" then
+        if rest ~= "" and CD.Goals and CD.Goals.Add then
+            local added = CD.Goals.Add(rest, "CHAR")
+            if added then
+                print("|cff34d399[Chronometry]|r Added goal: " .. added.text)
+            end
+        elseif CD.UI and CD.UI.OpenTab then
+            CD.UI.OpenTab("GOALS")
+        end
+    elseif cmd == "goal" or cmd == "note" then
+        if rest ~= "" and CD.Goals and CD.Goals.Add then
+            local added = CD.Goals.Add(rest, "CHAR")
+            if added then
+                print("|cff34d399[Chronometry]|r Added goal: " .. added.text)
+            end
+        elseif CD.UI and CD.UI.OpenTab then
+            CD.UI.OpenTab("GOALS")
+        end
     elseif cmd == "start" then
         if CD.Tracker and CD.Tracker.StartSession then CD.Tracker.StartSession() end
     elseif cmd == "stop" then
@@ -531,6 +549,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
         print("  /chron start | stop — start or save an XP/hr + G/hr + Tempo session")
         print("  /chron boat — mark nearest boat/zeppelin docked now to calibrate cycle timer")
         print("  /chron routes | chronicle — open Flight/Boat Timers or Zone Time & Level Chronicle")
+        print("  /chron goals [text] — open custom Goals checklist or quick-add a goal")
         print("  /chron minimap | reset — toggle CHR minimap button or reset positions")
     end
 end

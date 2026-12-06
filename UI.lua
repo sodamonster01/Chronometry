@@ -202,6 +202,15 @@ local function ensureMinimapButton()
                 GameTooltip:AddDoubleLine("Time in " .. curZone .. ":", Core.FormatDuration(zr.total),
                     0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
             end
+            if CD.Goals and CD.Goals.GetCounts then
+                local cOpen = CD.Goals.GetCounts("CHAR")
+                local aOpen = CD.Goals.GetCounts("ACCOUNT")
+                local totOpen = (cOpen or 0) + (aOpen or 0)
+                if totOpen > 0 then
+                    GameTooltip:AddDoubleLine("Open Goals:", tostring(totOpen) .. " (/chron goals)",
+                        0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+                end
+            end
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine("Left-Click: Toggle Chronometry Dashboard (/chron)", 0.85, 0.90, 0.95)
             GameTooltip:AddLine("Shift-Click: Toggle Compact XP/hr + G/hr Widget", 0.85, 0.90, 0.95)
@@ -978,11 +987,12 @@ local function buildMainFrame()
     tabBar:SetPoint("TOPRIGHT", -10, -40)
 
     local tabDefs = {
-        { id = "COMPASS",   label = "ZONE COMPASS",   w = 114 },
-        { id = "SESSIONS",  label = "TEMPO & SESSIONS", w = 128 },
-        { id = "ROUTES",    label = "FLIGHTS & BOATS", w = 118 },
-        { id = "CHRONICLE", label = "CHRONICLE",       w = 96 },
-        { id = "QUESTING",  label = "QUESTING",        w = 82 },
+        { id = "COMPASS",   label = "ZONE COMPASS",     w = 102 },
+        { id = "SESSIONS",  label = "TEMPO & SESSIONS", w = 116 },
+        { id = "ROUTES",    label = "FLIGHTS & BOATS",  w = 108 },
+        { id = "CHRONICLE", label = "CHRONICLE",        w = 84 },
+        { id = "QUESTING",  label = "QUESTING",         w = 76 },
+        { id = "GOALS",     label = "GOALS",            w = 66 },
     }
     f._tabs = {}
     local prevT = nil
@@ -991,15 +1001,15 @@ local function buildMainFrame()
             activeTab = td.id
             UI.Refresh()
         end)
-        if not prevT then tb:SetPoint("LEFT", 0, 0) else tb:SetPoint("LEFT", prevT, "RIGHT", 6, 0) end
+        if not prevT then tb:SetPoint("LEFT", 0, 0) else tb:SetPoint("LEFT", prevT, "RIGHT", 4, 0) end
         f._tabs[td.id] = tb
         prevT = tb
     end
 
-    local zoneMapBtn = makeButton(tabBar, "ZONE MAP", 80, 22, function()
+    local zoneMapBtn = makeButton(tabBar, "ZONE MAP", 74, 22, function()
         if CD.ZoneHeat then CD.ZoneHeat.Toggle() end
     end)
-    zoneMapBtn:SetPoint("LEFT", prevT, "RIGHT", 10, 0)
+    zoneMapBtn:SetPoint("LEFT", prevT, "RIGHT", 8, 0)
     zoneMapBtn:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         GameTooltip:AddLine("Chronicle zone-time map", 0.20, 0.85, 0.56)
@@ -1558,6 +1568,145 @@ local function buildMainFrame()
     pQuest._content = qContent
     pQuest._rows = {}
 
+    -- =====================================================================
+    -- TAB 6: GOALS (Custom Notes & Checklist with Strikethrough + Trash Bin)
+    -- =====================================================================
+    local pGoals = CreateFrame("Frame", nil, f)
+    pGoals:SetPoint("TOPLEFT", 10, -70)
+    pGoals:SetPoint("BOTTOMRIGHT", -10, 10)
+    pGoals._scope = "CHAR"
+    f._pGoals = pGoals
+
+    local gBar = CreateFrame("Frame", nil, pGoals, "BackdropTemplate")
+    gBar:SetHeight(28)
+    gBar:SetPoint("TOPLEFT", 0, 0)
+    gBar:SetPoint("TOPRIGHT", 0, 0)
+    styleBox(gBar, COLORS.panel, COLORS.border)
+
+    local gBtnChar = makeButton(gBar, "THIS CHAR", 108, 20, function()
+        pGoals._scope = "CHAR"
+        UI.Refresh()
+    end)
+    gBtnChar:SetPoint("LEFT", 5, 0)
+    pGoals._btnChar = gBtnChar
+
+    local gBtnAcct = makeButton(gBar, "ACCOUNT", 100, 20, function()
+        pGoals._scope = "ACCOUNT"
+        UI.Refresh()
+    end)
+    gBtnAcct:SetPoint("LEFT", gBtnChar, "RIGHT", 5, 0)
+    pGoals._btnAcct = gBtnAcct
+
+    local gClearBtn = makeButton(gBar, "CLEAR DONE", 84, 20, function()
+        if CD.Goals and CD.Goals.ClearCompleted then
+            CD.Goals.ClearCompleted(pGoals._scope)
+        end
+    end)
+    gClearBtn:SetPoint("RIGHT", -5, 0)
+    gClearBtn:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT")
+        GameTooltip:AddLine("Clear Completed Goals", 0.96, 0.36, 0.36)
+        GameTooltip:AddLine("Deletes all checked-off goals in the current tab.", 0.85, 0.90, 0.95, true)
+        GameTooltip:Show()
+    end)
+    gClearBtn:HookScript("OnLeave", hideTooltip)
+    pGoals._clearBtn = gClearBtn
+
+    local gCountLbl = gBar:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    gCountLbl:SetPoint("RIGHT", gClearBtn, "LEFT", -10, 0)
+    gCountLbl:SetFont(STANDARD_TEXT_FONT, 9, "")
+    gCountLbl:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    pGoals._countLbl = gCountLbl
+
+    local gInputRow = CreateFrame("Frame", nil, pGoals, "BackdropTemplate")
+    gInputRow:SetHeight(30)
+    gInputRow:SetPoint("TOPLEFT", 0, -34)
+    gInputRow:SetPoint("TOPRIGHT", 0, -34)
+    styleBox(gInputRow, COLORS.bg, COLORS.border)
+
+    local gAddBtn = makeButton(gInputRow, "+ ADD GOAL", 86, 22, nil)
+    gAddBtn:SetPoint("RIGHT", -4, 0)
+    gAddBtn:SetActive(true)
+    pGoals._addBtn = gAddBtn
+
+    local gInput = CreateFrame("EditBox", nil, gInputRow, "BackdropTemplate")
+    gInput:SetPoint("TOPLEFT", 4, -4)
+    gInput:SetPoint("BOTTOMRIGHT", gAddBtn, "BOTTOMLEFT", -6, 0)
+    gInput:SetAutoFocus(false)
+    gInput:SetMaxLetters(180)
+    gInput:SetFont(STANDARD_TEXT_FONT, 10, "")
+    gInput:SetTextInsets(8, 8, 0, 0)
+    gInput:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
+    styleBox(gInput, COLORS.panel, COLORS.border)
+
+    local gPlaceholder = gInput:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    gPlaceholder:SetPoint("LEFT", 8, 0)
+    gPlaceholder:SetPoint("RIGHT", -8, 0)
+    gPlaceholder:SetJustifyH("LEFT")
+    gPlaceholder:SetWordWrap(false)
+    gPlaceholder:SetFont(STANDARD_TEXT_FONT, 9, "")
+    gPlaceholder:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 0.7)
+    gPlaceholder:SetText('Add a goal (e.g. "Reach Level 14", "Level up First Aid in City", "Get blues from mailbox")...')
+
+    local function submitGoalInput()
+        local txt = gInput:GetText() or ""
+        if CD.Goals and CD.Goals.Add and CD.Goals.Add(txt, pGoals._scope) then
+            gInput:SetText("")
+            gPlaceholder:Show()
+            UI.Refresh()
+        end
+    end
+
+    gAddBtn:SetScript("OnClick", submitGoalInput)
+    gInput:SetScript("OnEnterPressed", function(self)
+        submitGoalInput()
+        self:ClearFocus()
+    end)
+    gInput:SetScript("OnEscapePressed", function(self)
+        self:ClearFocus()
+    end)
+    gInput:SetScript("OnTextChanged", function(self)
+        gPlaceholder:SetShown((self:GetText() or "") == "")
+    end)
+    pGoals._input = gInput
+
+    local gScroll = CreateFrame("ScrollFrame", nil, pGoals, "UIPanelScrollFrameTemplate")
+    gScroll:SetPoint("TOPLEFT", 0, -70)
+    gScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+    if gScroll.SetClipsChildren then gScroll:SetClipsChildren(true) end
+    local gContent = CreateFrame("Frame", nil, gScroll)
+    gContent:SetSize(732, 1)
+    gScroll:SetScrollChild(gContent)
+    pGoals._content = gContent
+    pGoals._rows = {}
+
+    local gEmpty = CreateFrame("Frame", nil, pGoals)
+    gEmpty:SetSize(560, 90)
+    gEmpty:SetPoint("CENTER", gScroll, "CENTER", 0, 10)
+    local gEmptyLbl = gEmpty:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    gEmptyLbl:SetPoint("TOP", 0, 0)
+    gEmptyLbl:SetFont(STANDARD_TEXT_FONT, 10, "")
+    gEmptyLbl:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    gEmptyLbl:SetText("No goals yet. Type a custom goal above and press Enter, or click a starter:")
+
+    local samples = { "Reach Level 14", "Level up First Aid in City", "Get blues from mailbox" }
+    local prevS = nil
+    for _, sampleText in ipairs(samples) do
+        local w = math.max(120, #sampleText * 6 + 26)
+        local sb = makeButton(gEmpty, "+ " .. sampleText, w, 22, function()
+            if CD.Goals and CD.Goals.Add then
+                CD.Goals.Add(sampleText, pGoals._scope)
+            end
+        end)
+        if not prevS then
+            sb:SetPoint("TOPLEFT", gEmpty, "TOPLEFT", 24, -28)
+        else
+            sb:SetPoint("LEFT", prevS, "RIGHT", 8, 0)
+        end
+        prevS = sb
+    end
+    pGoals._empty = gEmpty
+
     f:Hide()
     mainFrame = f
     return f
@@ -2094,6 +2243,202 @@ local function refreshQuestingTab(p)
     p._content:SetHeight(math.max(1, y))
 end
 
+local function paintTrashIcon(btn, r, g, b)
+    if btn._tHandle then btn._tHandle:SetColorTexture(r, g, b, 1) end
+    if btn._tLid then btn._tLid:SetColorTexture(r, g, b, 1) end
+    if btn._tBody then btn._tBody:SetColorTexture(r, g, b, 1) end
+end
+
+local function onGoalToggleClick(self)
+    if CD.Goals and CD.Goals.Toggle and self._goalId then
+        CD.Goals.Toggle(self._goalId, self._goalScope)
+    end
+end
+
+local function onGoalDeleteClick(self)
+    if CD.Goals and CD.Goals.Delete and self._goalId then
+        CD.Goals.Delete(self._goalId, self._goalScope)
+    end
+end
+
+local function onTrashEnter(self)
+    self:SetBackdropBorderColor(COLORS.crimson[1], COLORS.crimson[2], COLORS.crimson[3], 1)
+    paintTrashIcon(self, COLORS.crimson[1], COLORS.crimson[2], COLORS.crimson[3])
+    GameTooltip:SetOwner(self, "ANCHOR_LEFT")
+    GameTooltip:AddLine("Delete Goal", 0.96, 0.36, 0.36)
+    GameTooltip:AddLine("Formally removes this goal from your checklist.", 0.85, 0.90, 0.95, true)
+    GameTooltip:Show()
+end
+
+local function onTrashLeave(self)
+    self:SetBackdropBorderColor(COLORS.border[1], COLORS.border[2], COLORS.border[3], 1)
+    paintTrashIcon(self, 0.60, 0.68, 0.78)
+    GameTooltip:Hide()
+end
+
+local function createTrashButton(parent)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(22, 22)
+    styleBox(b, COLORS.bg, COLORS.border)
+    -- Little ribbed trash bin icon built from guaranteed WHITE8X8 primitives
+    local handle = b:CreateTexture(nil, "ARTWORK")
+    handle:SetSize(4, 1.5)
+    handle:SetPoint("TOP", b, "TOP", 0, -4)
+    b._tHandle = handle
+
+    local lid = b:CreateTexture(nil, "ARTWORK")
+    lid:SetSize(12, 1.5)
+    lid:SetPoint("TOP", b, "TOP", 0, -6)
+    b._tLid = lid
+
+    local body = b:CreateTexture(nil, "ARTWORK")
+    body:SetSize(10, 9)
+    body:SetPoint("TOP", b, "TOP", 0, -8)
+    b._tBody = body
+
+    local rib1 = b:CreateTexture(nil, "OVERLAY")
+    rib1:SetSize(1, 6)
+    rib1:SetPoint("TOP", body, "TOP", -2, -1.5)
+    rib1:SetColorTexture(0.05, 0.08, 0.12, 0.95)
+
+    local rib2 = b:CreateTexture(nil, "OVERLAY")
+    rib2:SetSize(1, 6)
+    rib2:SetPoint("TOP", body, "TOP", 2, -1.5)
+    rib2:SetColorTexture(0.05, 0.08, 0.12, 0.95)
+
+    paintTrashIcon(b, 0.60, 0.68, 0.78)
+    b:SetScript("OnEnter", onTrashEnter)
+    b:SetScript("OnLeave", onTrashLeave)
+    b:SetScript("OnClick", onGoalDeleteClick)
+    return b
+end
+
+local function refreshGoalsTab(p)
+    local goals = CD.Goals
+    local scope = p._scope or "CHAR"
+    local cOpen, cDone, cTotal = 0, 0, 0
+    local aOpen, aDone, aTotal = 0, 0, 0
+    if goals and goals.GetCounts then
+        cOpen, cDone, cTotal = goals.GetCounts("CHAR")
+        aOpen, aDone, aTotal = goals.GetCounts("ACCOUNT")
+    end
+    p._btnChar:SetActive(scope == "CHAR")
+    p._btnAcct:SetActive(scope == "ACCOUNT")
+    p._btnChar._label:SetText(cTotal > 0 and string.format("THIS CHAR (%d)", cOpen) or "THIS CHAR")
+    p._btnAcct._label:SetText(aTotal > 0 and string.format("ACCOUNT (%d)", aOpen) or "ACCOUNT")
+
+    local openCnt = (scope == "ACCOUNT") and aOpen or cOpen
+    local doneCnt = (scope == "ACCOUNT") and aDone or cDone
+    p._countLbl:SetText(string.format("|cff34d399%d open|r  ·  |cff94a3b8%d done|r", openCnt, doneCnt))
+    p._clearBtn:SetShown(doneCnt > 0)
+
+    local list = goals and goals.GetList(scope) or {}
+    for _, r in ipairs(p._rows) do r:Hide() end
+    p._empty:SetShown(#list == 0)
+
+    local rowH = 30
+    local maxTextW = 560
+    for i, item in ipairs(list) do
+        local r = p._rows[i]
+        if not r then
+            r = CreateFrame("Frame", nil, p._content, "BackdropTemplate")
+            r:SetSize(732, rowH)
+
+            local cb = CreateFrame("Button", nil, r, "BackdropTemplate")
+            cb:SetSize(18, 18)
+            cb:SetPoint("LEFT", 8, 0)
+            styleBox(cb, COLORS.bg, COLORS.border)
+            local chk1 = cb:CreateLine(nil, "OVERLAY")
+            chk1:SetThickness(2)
+            chk1:SetColorTexture(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            chk1:SetStartPoint("BOTTOMLEFT", cb, 4, 9)
+            chk1:SetEndPoint("BOTTOMLEFT", cb, 7.5, 5)
+            local chk2 = cb:CreateLine(nil, "OVERLAY")
+            chk2:SetThickness(2)
+            chk2:SetColorTexture(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            chk2:SetStartPoint("BOTTOMLEFT", cb, 7.5, 5)
+            chk2:SetEndPoint("BOTTOMLEFT", cb, 14, 13)
+            cb._chk1, cb._chk2 = chk1, chk2
+            cb:SetScript("OnClick", onGoalToggleClick)
+            cb:SetScript("OnEnter", function(self)
+                self:SetBackdropBorderColor(COLORS.emerald[1], COLORS.emerald[2], COLORS.emerald[3], 1)
+            end)
+            cb:SetScript("OnLeave", function(self)
+                local bc = self._checked and COLORS.emerald or COLORS.border
+                self:SetBackdropBorderColor(bc[1], bc[2], bc[3], 1)
+            end)
+            r._cb = cb
+
+            local hit = CreateFrame("Button", nil, r)
+            hit:SetPoint("TOPLEFT", cb, "TOPRIGHT", 8, 4)
+            hit:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT", -120, 2)
+            hit:SetScript("OnClick", onGoalToggleClick)
+            r._hit = hit
+
+            local txt = hit:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            txt:SetPoint("LEFT", hit, "LEFT", 0, 0)
+            txt:SetPoint("RIGHT", hit, "RIGHT", 0, 0)
+            txt:SetJustifyH("LEFT")
+            txt:SetWordWrap(false)
+            txt:SetFont(STANDARD_TEXT_FONT, 10, "")
+            r._text = txt
+
+            local strike = hit:CreateTexture(nil, "OVERLAY")
+            strike:SetHeight(1.5)
+            strike:SetPoint("LEFT", txt, "LEFT", -2, 0)
+            strike:SetColorTexture(0.58, 0.68, 0.78, 0.92)
+            strike:Hide()
+            r._strike = strike
+
+            local meta = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            meta:SetPoint("RIGHT", -36, 0)
+            meta:SetWidth(82)
+            meta:SetJustifyH("RIGHT")
+            meta:SetFont(STANDARD_TEXT_FONT, 9, "")
+            meta:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 0.85)
+            r._meta = meta
+
+            local trash = createTrashButton(r)
+            trash:SetPoint("RIGHT", -6, 0)
+            r._trash = trash
+
+            p._rows[i] = r
+        end
+
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 0, -(i - 1) * (rowH + 3))
+        local done = item.done and true or false
+        styleBox(r, done and COLORS.bg or COLORS.panel, done and COLORS.border or COLORS.border)
+
+        r._cb._goalId = item.id
+        r._cb._goalScope = scope
+        r._cb._checked = done
+        styleBox(r._cb, done and COLORS.panelHi or COLORS.bg, done and COLORS.emerald or COLORS.border)
+        r._cb._chk1:SetShown(done)
+        r._cb._chk2:SetShown(done)
+
+        r._hit._goalId = item.id
+        r._hit._goalScope = scope
+        r._text:SetText(item.text or "")
+        if done then
+            r._text:SetTextColor(0.48, 0.56, 0.64, 1)
+            local sw = math.min(maxTextW, math.max(12, (r._text:GetStringWidth() or 40) + 4))
+            r._strike:SetWidth(sw)
+            r._strike:Show()
+            r._meta:SetText(item.completedAt and ("Done " .. Core.FormatAgo(item.completedAt)) or "Done")
+        else
+            r._text:SetTextColor(COLORS.text[1], COLORS.text[2], COLORS.text[3], 1)
+            r._strike:Hide()
+            r._meta:SetText(item.createdAt and Core.FormatAgo(item.createdAt) or "")
+        end
+
+        r._trash._goalId = item.id
+        r._trash._goalScope = scope
+        r:Show()
+    end
+    p._content:SetHeight(math.max(1, #list * (rowH + 3)))
+end
+
 function UI.Refresh()
     if not mainFrame or not mainFrame:IsShown() or not CD.db then return end
     local f = mainFrame
@@ -2121,6 +2466,7 @@ function UI.Refresh()
     f._pRoutes:SetShown(activeTab == "ROUTES")
     f._pChron:SetShown(activeTab == "CHRONICLE")
     f._pQuest:SetShown(activeTab == "QUESTING")
+    f._pGoals:SetShown(activeTab == "GOALS")
 
     if activeTab == "COMPASS" then
         refreshCompassTab(f._pComp)
@@ -2132,6 +2478,8 @@ function UI.Refresh()
         refreshChronicleTab(f._pChron)
     elseif activeTab == "QUESTING" then
         refreshQuestingTab(f._pQuest)
+    elseif activeTab == "GOALS" then
+        refreshGoalsTab(f._pGoals)
     end
 end
 

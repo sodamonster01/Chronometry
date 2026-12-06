@@ -2,7 +2,7 @@
 ## Title: Chronometry
 ## Notes: Classic wayfinding, route planning, flight and boat timers, XP/hr and Gold/hr sessions, Questing and Leveling Chronicle, and an optional continent zone-time map for WoW: Forever.
 ## Author: Vaehl & Vane (Gemini)
-## Version: 0.7.0
+## Version: 0.8.0
 ## SavedVariables: ChronometryDB
 ## OptionalDeps: AzerothMeteorology, Vigilance
 ## X-Curse-Project-ID: 1845250
@@ -12,5 +12,6 @@ TravelData.lua
 Tracker.lua
 Questing.lua
 QuestNPCs.lua
+Goals.lua
 UI.lua
 ZoneHeat.lua
