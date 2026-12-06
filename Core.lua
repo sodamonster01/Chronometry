@@ -1,7 +1,7 @@
 local ADDON_NAME, CD = ...
 
 CD.ADDON_NAME = ADDON_NAME
-CD.VERSION = "0.6.0"
+CD.VERSION = "0.7.0"
 CD.Core = {}
 local Core = CD.Core
 
@@ -110,12 +110,31 @@ Core.BREAKER_DEFAULTS = {
     showWidget       = false,  -- existing opt-in default
     showFlightBar    = true,
     showDockPill     = false,  -- Boat & Zeppelin HUD stays opt-in OFF
+    loginBanner      = false,  -- silent login by default
     mapPinRouting    = true,
     learnFlightPaths = true,
     trackTempo       = true,
     bridgeVigilance  = true,
     bridgeAzMet      = true,
 }
+
+function Core.ResetBreakersToDefaults()
+    if not CD.settings then return end
+    for k, v in pairs(Core.BREAKER_DEFAULTS) do
+        CD.settings[k] = v
+    end
+end
+
+function Core.ResetPositions()
+    if not CD.settings then return end
+    CD.settings.flightBarPos = { point = "TOP", x = 0, y = -72 }
+    CD.settings.dockPillPos = { point = "TOP", x = 0, y = -108 }
+    CD.settings.widgetPos = { point = "TOP", x = 0, y = -36 }
+    CD.settings.windowPos = { point = "CENTER", x = 0, y = 20 }
+    CD.settings.minimapAngle = 173
+    CD.Notify("POSITIONS_RESET")
+    print("|cff34d399[Chronometry]|r Window, Widget, Boat HUD, Flight Bar & Minimap positions reset.")
+end
 
 function Core.IsBreakerOn(key)
     local s = CD.settings
@@ -379,8 +398,8 @@ function Core.InitDB()
     if s.showFlightBar == nil then s.showFlightBar = true end
     if s.showWidget == nil then s.showWidget = false end
     if s.showDockPill == nil then s.showDockPill = false end
-    -- Breaker Panel keys added in the modular toggle system (default ON; existing keys above keep their defaults)
-    for _, k in ipairs({ "mapPinRouting", "learnFlightPaths", "trackTempo", "bridgeVigilance", "bridgeAzMet" }) do
+    -- Breaker Panel keys added in the modular toggle system (existing keys above keep their defaults)
+    for _, k in ipairs({ "loginBanner", "mapPinRouting", "learnFlightPaths", "trackTempo", "bridgeVigilance", "bridgeAzMet" }) do
         if type(s[k]) ~= "boolean" then s[k] = Core.BREAKER_DEFAULTS[k] end
     end
     if type(s.flightBarPos) ~= "table" then s.flightBarPos = { point = "TOP", x = 0, y = -72 } end
@@ -426,7 +445,9 @@ bootFrame:SetScript("OnEvent", function(_, event, arg1)
     if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
         Core.InitDB()
         CD.Notify("DB_READY")
-        print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " loaded. Click |cff34d399CHR|r on minimap or /chron (zones · start · boat · help).")
+        if Core.IsBreakerOn("loginBanner") then
+            print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " loaded. Click |cff34d399CHR|r on minimap or /chron (zones · start · boat · help).")
+        end
     end
 end)
 
@@ -494,15 +515,7 @@ SlashCmdList["CHRONOMETRY"] = function(msg)
             CD.Notify("MINIMAP_TOGGLE")
         end
     elseif cmd == "reset" then
-        if CD.settings then
-            CD.settings.flightBarPos = { point = "TOP", x = 0, y = -72 }
-            CD.settings.dockPillPos = { point = "TOP", x = 0, y = -108 }
-            CD.settings.widgetPos = { point = "TOP", x = 0, y = -36 }
-            CD.settings.windowPos = { point = "CENTER", x = 0, y = 20 }
-            CD.settings.minimapAngle = 173
-            CD.Notify("POSITIONS_RESET")
-            print("|cff34d399[Chronometry]|r Window, Widget, Boat HUD, Flight Bar & Minimap positions reset.")
-        end
+        Core.ResetPositions()
     else
         print("|cff34d399[Chronometry]|r v" .. CD.VERSION .. " — Wayfinding, Route Timing & Leveling Pace:")
         print("  /chron — toggle Chronometry dashboard")

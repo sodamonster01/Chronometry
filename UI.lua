@@ -574,13 +574,16 @@ local function onHotspotRowEnter(self)
     if not e then return end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:AddLine(string.format("%s (%.1f, %.1f) — Farm Hotspot", e.zone, e.cx * 100, e.cy * 100), 1.00, 0.84, 0.00)
-    GameTooltip:AddDoubleLine("Live Silver/hr:", Core.FormatGold(e.dampedCopperPerHr, true) .. "/hr", 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
+    GameTooltip:AddDoubleLine("Estimated farm value:", Core.FormatGold(e.dampedCopperPerHr, true) .. "/hr", 0.75, 0.82, 0.90, 1.00, 0.84, 0.00)
     if e.confidence < 1 then
         GameTooltip:AddDoubleLine("Raw (unconfirmed):", Core.FormatGold(e.rawCopperPerHr, true) .. "/hr", 0.75, 0.82, 0.90, 0.58, 0.64, 0.72)
     end
     GameTooltip:AddDoubleLine("Kills / hr:", string.format("%.0f", e.killsPerHr), 0.75, 0.82, 0.90, 0.22, 0.74, 0.97)
     GameTooltip:AddDoubleLine("Logged:", string.format("%d kills · %dm · %d%% confidence", e.kills, math.floor(e.activeSec / 60 + 0.5), math.floor(e.confidence * 100 + 0.5)),
         0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+    if e.lastSeen and e.lastSeen > 0 then
+        GameTooltip:AddDoubleLine("Last recorded kill:", Core.FormatAgo(e.lastSeen), 0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+    end
     if #e.topMobs > 0 then
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Top Mobs (live EV / kill):", 0.58, 0.64, 0.72)
@@ -599,6 +602,19 @@ local function onHotspotRowEnter(self)
         end
     else
         GameTooltip:AddLine("No route found from your current location.", 0.58, 0.64, 0.72)
+    end
+    if e.farmBaseline then
+        local b = e.farmBaseline
+        GameTooltip:AddDoubleLine("AM current cell estimate:", Core.FormatGold(b.rate, true) .. "/hr", 0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+        local sample = string.format("%d kills · %dm", b.kills, math.floor(b.activeSec / 60 + 0.5))
+        if b.lastSeen and b.lastSeen > 0 then sample = sample .. " · " .. Core.FormatAgo(b.lastSeen) end
+        GameTooltip:AddDoubleLine("Current cell sample:", sample, 0.75, 0.82, 0.90, 0.89, 0.92, 0.96)
+    end
+    if e.farmBreakEvenSec then
+        GameTooltip:AddDoubleLine("Est. break-even vs here:", "~" .. Core.FormatDuration(e.farmBreakEvenSec) .. " farming", 0.75, 0.82, 0.90, 0.20, 0.85, 0.56)
+        GameTooltip:AddLine("One-way travel opportunity cost; assumes both rates stay constant. Return travel and fees excluded.", 0.60, 0.68, 0.78, true)
+    else
+        GameTooltip:AddLine("Break-even unavailable: " .. (e.farmBreakEvenReason or "insufficient data") .. ".", 0.75, 0.82, 0.90, true)
     end
     if e.missingFPs and #e.missingFPs > 0 then
         GameTooltip:AddLine("Needs Flight Master(s): " .. table.concat(e.missingFPs, ", "), 0.96, 0.62, 0.04, true)
@@ -645,7 +661,7 @@ local function buildHotspotModal()
     ttl:SetPoint("LEFT", 10, 0)
     ttl:SetFont(STANDARD_TEXT_FONT, 10, "OUTLINE")
     ttl:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
-    ttl:SetText("FARM HOTSPOTS  |cff64748b// AZMET LIVE S/HR + TRAVEL ETA|r")
+    ttl:SetText("FARM HOTSPOTS  |cff64748b// ESTIMATED VALUE + TRAVEL|r")
 
     local cb = makeButton(hdr, "×", 18, 18, onHotspotCloseClick)
     cb:SetPoint("RIGHT", -6, 0)
@@ -670,7 +686,7 @@ local function buildHotspotModal()
         fs:SetText(txt)
     end
     addCol("ZONE (MAP COORDS)", 6, 170)
-    addCol("LIVE S/HR", 180, 86)
+    addCol("EST. VALUE/HR", 180, 86)
     addCol("KILLS · CONF", 270, 84)
     addCol("TRAVEL ETA", 358, 140)
 
@@ -703,7 +719,7 @@ local function populateHotspotModal(m)
     m._sub:SetText("from " .. Core.GetCurrentZone())
 
     for _, r in ipairs(m._rows) do r:Hide() end
-    local rH = 24
+    local rH = 40
     for i, e in ipairs(list) do
         local r = m._rows[i]
         if not r then
@@ -714,32 +730,39 @@ local function populateHotspotModal(m)
             r:SetScript("OnLeave", hideTooltip)
 
             r._zone = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r._zone:SetPoint("LEFT", 6, 0)
+            r._zone:SetPoint("LEFT", 6, 9)
             r._zone:SetWidth(170)
             r._zone:SetJustifyH("LEFT")
             r._zone:SetWordWrap(false)
             r._zone:SetFont(STANDARD_TEXT_FONT, 9, "")
 
             r._gph = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r._gph:SetPoint("LEFT", 180, 0)
+            r._gph:SetPoint("LEFT", 180, 9)
             r._gph:SetWidth(86)
             r._gph:SetJustifyH("LEFT")
             r._gph:SetWordWrap(false)
             r._gph:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
 
             r._kills = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r._kills:SetPoint("LEFT", 270, 0)
+            r._kills:SetPoint("LEFT", 270, 9)
             r._kills:SetWidth(84)
             r._kills:SetJustifyH("LEFT")
             r._kills:SetWordWrap(false)
             r._kills:SetFont(STANDARD_TEXT_FONT, 9, "")
 
             r._eta = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-            r._eta:SetPoint("LEFT", 358, 0)
+            r._eta:SetPoint("LEFT", 358, 9)
             r._eta:SetWidth(140)
             r._eta:SetJustifyH("LEFT")
             r._eta:SetWordWrap(false)
             r._eta:SetFont(STANDARD_TEXT_FONT, 9, "")
+
+            r._breakEven = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            r._breakEven:SetPoint("LEFT", 6, -10)
+            r._breakEven:SetWidth(480)
+            r._breakEven:SetJustifyH("LEFT")
+            r._breakEven:SetWordWrap(false)
+            r._breakEven:SetFont(STANDARD_TEXT_FONT, 9, "")
 
             local rb = makeButton(r, "ROUTE", 50, 18, onHotspotRouteClick)
             rb:SetPoint("RIGHT", -4, 0)
@@ -768,6 +791,11 @@ local function populateHotspotModal(m)
         else
             r._eta:SetText("|cff64748b--|r")
         end
+        if e.farmBreakEvenSec then
+            r._breakEven:SetText("|cff34d399Est. break-even vs here: ~" .. Core.FormatDuration(e.farmBreakEvenSec, true) .. " farming|r")
+        else
+            r._breakEven:SetText("|cff94a3b8Break-even unavailable: " .. (e.farmBreakEvenReason or "insufficient data") .. "|r")
+        end
 
         r._spot = e
         r._routeBtn._spot = e
@@ -791,7 +819,7 @@ end
 local function onHotspotBtnEnter(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:AddLine("Farm Hotspots (Azeroth Meteorology)", 1.00, 0.84, 0.00)
-    GameTooltip:AddLine("Best live silver/hr spot per zone, with travel ETA from here and 1-click routing.", 0.85, 0.90, 0.95, true)
+    GameTooltip:AddLine("Estimated farm value, travel ETA and break-even vs your current AM cell, with 1-click routing.", 0.85, 0.90, 0.95, true)
     GameTooltip:AddLine("/chron heat prints the top 5 in chat.", 0.58, 0.64, 0.72)
     GameTooltip:Show()
 end
@@ -954,6 +982,7 @@ local function buildMainFrame()
         { id = "SESSIONS",  label = "TEMPO & SESSIONS", w = 128 },
         { id = "ROUTES",    label = "FLIGHTS & BOATS", w = 118 },
         { id = "CHRONICLE", label = "CHRONICLE",       w = 96 },
+        { id = "QUESTING",  label = "QUESTING",        w = 82 },
     }
     f._tabs = {}
     local prevT = nil
@@ -1467,14 +1496,22 @@ local function buildMainFrame()
     pChron._zContent = zContent
     pChron._zRows = {}
 
+    local npcInfo = pChron:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    npcInfo:SetPoint("TOPLEFT", 386, -2)
+    npcInfo:SetPoint("TOPRIGHT", -24, -2)
+    npcInfo:SetJustifyH("LEFT")
+    npcInfo:SetFont(STANDARD_TEXT_FONT, 9, "")
+    npcInfo:SetTextColor(COLORS.cyan[1], COLORS.cyan[2], COLORS.cyan[3], 1)
+    pChron._npcInfo = npcInfo
+
     local cHdrL = pChron:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    cHdrL:SetPoint("TOPLEFT", 386, -2)
+    cHdrL:SetPoint("TOPLEFT", 386, -39)
     cHdrL:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     cHdrL:SetTextColor(COLORS.gold[1], COLORS.gold[2], COLORS.gold[3], 1)
     cHdrL:SetText("LEVEL-UP CHRONICLE")
 
     local lScroll = CreateFrame("ScrollFrame", nil, pChron, "UIPanelScrollFrameTemplate")
-    lScroll:SetPoint("TOPLEFT", 384, -18)
+    lScroll:SetPoint("TOPLEFT", 384, -55)
     lScroll:SetPoint("BOTTOMRIGHT", -24, 0)
     if lScroll.SetClipsChildren then lScroll:SetClipsChildren(true) end
     local lContent = CreateFrame("Frame", nil, lScroll)
@@ -1488,6 +1525,38 @@ local function buildMainFrame()
     lEmpty:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
     lEmpty:SetText("Ding a level to start your Chronicle!")
     pChron._lEmpty = lEmpty
+
+    -- TAB 5: QUESTING
+    local pQuest = CreateFrame("Frame", nil, f)
+    pQuest:SetPoint("TOPLEFT", 10, -70)
+    pQuest:SetPoint("BOTTOMRIGHT", -10, 10)
+    f._pQuest = pQuest
+
+    local qTop = pQuest:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    qTop:SetPoint("TOPLEFT", 2, -2)
+    qTop:SetPoint("TOPRIGHT", -4, -2)
+    qTop:SetJustifyH("LEFT")
+    qTop:SetWordWrap(false)
+    qTop:SetFont(STANDARD_TEXT_FONT, 10, "")
+    pQuest._top = qTop
+
+    local qInfo = pQuest:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    qInfo:SetPoint("TOPLEFT", 2, -20)
+    qInfo:SetPoint("TOPRIGHT", -4, -20)
+    qInfo:SetJustifyH("LEFT")
+    qInfo:SetFont(STANDARD_TEXT_FONT, 9, "")
+    qInfo:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+    pQuest._info = qInfo
+
+    local qScroll = CreateFrame("ScrollFrame", nil, pQuest, "UIPanelScrollFrameTemplate")
+    qScroll:SetPoint("TOPLEFT", 0, -40)
+    qScroll:SetPoint("BOTTOMRIGHT", -24, 0)
+    if qScroll.SetClipsChildren then qScroll:SetClipsChildren(true) end
+    local qContent = CreateFrame("Frame", nil, qScroll)
+    qContent:SetSize(720, 1)
+    qScroll:SetScrollChild(qContent)
+    pQuest._content = qContent
+    pQuest._rows = {}
 
     f:Hide()
     mainFrame = f
@@ -1857,6 +1926,11 @@ local function refreshRoutesTab(p)
 end
 
 local function refreshChronicleTab(p)
+    local npc = CD.QuestNPCs
+    local npcCount = npc and npc.GetCount() or 0
+    local npcStatus = npc and npc.EventsAvailable() and "since enabled" or "event or identity API unavailable"
+    p._npcInfo:SetText(string.format("Quest NPCs with quest windows opened: %d\nThis character · distinct NPC types · %s", npcCount, npcStatus))
+
     -- Left: Time Spent by Zone
     local zList = {}
     for zn, rec in pairs((CD.db and CD.db.zoneTime) or {}) do
@@ -1947,6 +2021,79 @@ local function refreshChronicleTab(p)
     p._lContent:SetHeight(math.max(1, outIdx * (lRowH + 3)))
 end
 
+local function refreshQuestingTab(p)
+    local questing = CD.Questing
+    local data = questing and questing.GetData()
+    local top = data and data.top
+    p._top:SetText(top and string.format("|cffffd700BIGGEST SINGLE TURN-IN (THIS CHARACTER):|r %s — %s XP",
+        questing.GetTitle(top.id), Core.FormatXP(top.xp))
+        or "|cffffd700BIGGEST SINGLE TURN-IN (THIS CHARACTER):|r None recorded yet")
+    if not questing or not questing.IsEventAvailable() then
+        p._info:SetText("Quest turn-in event unavailable; quest XP cannot be recorded.")
+    elseif not Core.IsBreakerOn("trackTempo") then
+        p._info:SetText("Tempo tracking is off: quest XP and zone time are paused.")
+    elseif data and (data.invalidEvents or 0) > 0 then
+        p._info:SetText(string.format("%d quest events skipped (invalid reward data) · XP/hr includes recorded travel, town and idle · No backfill", data.invalidEvents))
+    else
+        p._info:SetText("Turn-in zones · XP/hr uses all recorded online zone time, including travel, town and idle · No historical backfill")
+    end
+
+    local list = {}
+    for zone, rec in pairs((data and data.zones) or {}) do
+        list[#list + 1] = { zone = zone, rec = rec }
+    end
+    table.sort(list, function(a, b)
+        if a.rec.xp == b.rec.xp then return a.zone < b.zone end
+        return a.rec.xp > b.rec.xp
+    end)
+    for _, row in ipairs(p._rows) do row:Hide() end
+    local y = 0
+    for i, item in ipairs(list) do
+        local row = p._rows[i]
+        if not row then
+            row = CreateFrame("Frame", nil, p._content, "BackdropTemplate")
+            row._top = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row._top:SetPoint("TOPLEFT", 8, -5)
+            row._top:SetPoint("TOPRIGHT", -8, -5)
+            row._top:SetJustifyH("LEFT")
+            row._top:SetWordWrap(false)
+            row._detail = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+            row._detail:SetPoint("TOPLEFT", 8, -21)
+            row._detail:SetPoint("TOPRIGHT", -8, -21)
+            row._detail:SetJustifyH("LEFT")
+            row._detail:SetFont(STANDARD_TEXT_FONT, 9, "")
+            row._detail:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
+            p._rows[i] = row
+        end
+        local rec = item.rec
+        local rate = rec.seconds > 0 and (Core.FormatXP(rec.xp * 3600 / rec.seconds) .. " XP/hr") or "XP/hr unavailable"
+        row._top:SetText(string.format("|cffffffff%s|r  ·  %s quest XP  ·  %s  ·  %s recorded",
+            item.zone, Core.FormatXP(rec.xp), rate, Core.FormatDuration(rec.seconds)))
+        local keys, lines = {}, {}
+        for level in pairs(rec.levels) do keys[#keys + 1] = level end
+        table.sort(keys)
+        for _, level in ipairs(keys) do
+            local levelRec = rec.levels[level]
+            local percent = levelRec.maxXP and string.format("%.1f%% of level requirement", levelRec.xp * 100 / levelRec.maxXP)
+                or "level requirement unknown"
+            lines[#lines + 1] = string.format("Observed level %d: %s XP (%s)", level, Core.FormatXP(levelRec.xp), percent)
+        end
+        if rec.unknownXP > 0 then
+            lines[#lines + 1] = string.format("Level unknown: %s XP (level-up timing or XP state uncertain)", Core.FormatXP(rec.unknownXP))
+        end
+        if #lines == 0 then lines[1] = "No quest XP recorded in this zone yet." end
+        local height = 25 + #lines * 13
+        row:SetSize(720, height)
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", 0, -y)
+        row._detail:SetText(table.concat(lines, "\n"))
+        styleBox(row, COLORS.panel, COLORS.border)
+        row:Show()
+        y = y + height + 3
+    end
+    p._content:SetHeight(math.max(1, y))
+end
+
 function UI.Refresh()
     if not mainFrame or not mainFrame:IsShown() or not CD.db then return end
     local f = mainFrame
@@ -1967,13 +2114,13 @@ function UI.Refresh()
 
     local lvl = Core.GetPlayerLevel()
     local st = Tracker.GetLiveStats()
-    f._statusLbl:SetText(string.format("L%d %s  ·  %s XP/hr  ·  %d%% Active",
-        lvl, Core.GetPlayerFaction(), Core.FormatXP(st.xpHr), st.activePct))
+    f._statusLbl:SetText(string.format("L%d · %s XP/hr", lvl, Core.FormatXP(st.xpHr)))
 
     f._pComp:SetShown(activeTab == "COMPASS")
     f._pSess:SetShown(activeTab == "SESSIONS")
     f._pRoutes:SetShown(activeTab == "ROUTES")
     f._pChron:SetShown(activeTab == "CHRONICLE")
+    f._pQuest:SetShown(activeTab == "QUESTING")
 
     if activeTab == "COMPASS" then
         refreshCompassTab(f._pComp)
@@ -1983,6 +2130,8 @@ function UI.Refresh()
         refreshRoutesTab(f._pRoutes)
     elseif activeTab == "CHRONICLE" then
         refreshChronicleTab(f._pChron)
+    elseif activeTab == "QUESTING" then
+        refreshQuestingTab(f._pQuest)
     end
 end
 
@@ -2164,6 +2313,13 @@ local BREAKER_DEFS = {
         off  = "The pill hides at once. Boat timers still calibrate when you cross and stay visible in the Flights & Boats tab.",
         cmd  = "/chron dock",
     },
+    {
+        key  = "loginBanner",
+        name = "Login Chat Banner",
+        desc = "Prints a startup summary line in chat when logging in or reloading.",
+        off  = "Silent login with zero chat messages on login or /reload (default).",
+        cmd  = "/chron breakers",
+    },
     { section = "TRAVEL & TRACKING" },
     {
         key  = "mapPinRouting",
@@ -2204,7 +2360,7 @@ local BREAKER_DEFS = {
 
 -- MINIMAL = main route planner window only (Tempo & Session Tracking is left as it is)
 local BREAKER_MINIMAL_OFF = {
-    "showWidget", "showFlightBar", "showDockPill",
+    "showWidget", "showFlightBar", "showDockPill", "loginBanner",
     "mapPinRouting", "bridgeVigilance", "bridgeAzMet",
 }
 local BREAKER_MINIMAL_ON = { "showMinimap", "learnFlightPaths" }
@@ -2330,6 +2486,12 @@ local function breakerAllOn_OnClick()
     print("|cff34d399[Chronometry]|r Breaker Panel: |cff34d399ALL modules ON|r.")
 end
 
+local function breakerDefaults_OnClick()
+    Core.ResetBreakersToDefaults()
+    applyBreakers()
+    print("|cff34d399[Chronometry]|r Breaker Panel reset to factory defaults.")
+end
+
 local function breakerMinimal_OnClick()
     for _, k in ipairs(BREAKER_MINIMAL_OFF) do setBreaker(k, false) end
     for _, k in ipairs(BREAKER_MINIMAL_ON) do setBreaker(k, true) end
@@ -2337,10 +2499,28 @@ local function breakerMinimal_OnClick()
     print("|cff34d399[Chronometry]|r Breaker Panel: |cff94a3b8MINIMAL|r. Route planner window, minimap icon and flight path learning only.")
 end
 
+local function breakerResetPos_OnClick()
+    Core.ResetPositions()
+end
+
 local function breakerAllOn_OnEnter(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:AddLine("ALL ON", 0.20, 0.85, 0.56)
-    GameTooltip:AddLine("Turns every breaker ON (including the opt-in Widget and Boat HUD) and applies it right away.", 0.85, 0.90, 0.95, true)
+    GameTooltip:AddLine("Turns every breaker ON (including the opt-in Widget, Boat HUD, and Login Banner) and applies it right away.", 0.85, 0.90, 0.95, true)
+    GameTooltip:Show()
+end
+
+local function breakerDefaults_OnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine("DEFAULTS", 0.20, 0.85, 0.56)
+    GameTooltip:AddLine("Resets every breaker to its factory default (standard features ON; Compact Widget, Boat HUD, and Login Chat Banner OFF).", 0.85, 0.90, 0.95, true)
+    GameTooltip:Show()
+end
+
+local function breakerResetPos_OnEnter(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:AddLine("Reset Positions", 0.20, 0.85, 0.56)
+    GameTooltip:AddLine("Snaps the dashboard, Compact Widget, Flight Bar, Boat HUD, and CHR minimap icon back to factory positions (/chron reset).", 0.85, 0.90, 0.95, true)
     GameTooltip:Show()
 end
 
@@ -2364,7 +2544,7 @@ end
 local function buildBreakerPanel()
     if breakerPanel then return breakerPanel end
     local f = CreateFrame("Frame", "ChronometryBreakerPanel", UIParent, "BackdropTemplate")
-    f:SetSize(450, 460)
+    f:SetSize(480, 494)
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
     f:SetFrameStrata("DIALOG")
     f:SetToplevel(true)
@@ -2392,14 +2572,20 @@ local function buildBreakerPanel()
     local closeBtn = makeButton(hdr, "×", 20, 18, breakerClose_OnClick)
     closeBtn:SetPoint("RIGHT", -5, 0)
 
-    local minimalBtn = makeButton(hdr, "MINIMAL", 58, 18, breakerMinimal_OnClick)
+    local minimalBtn = makeButton(hdr, "MINIMAL", 54, 18, breakerMinimal_OnClick)
     minimalBtn:SetPoint("RIGHT", closeBtn, "LEFT", -4, 0)
     minimalBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
     minimalBtn:HookScript("OnEnter", breakerMinimal_OnEnter)
     minimalBtn:HookScript("OnLeave", hideTooltip)
 
-    local allOnBtn = makeButton(hdr, "ALL ON", 50, 18, breakerAllOn_OnClick)
-    allOnBtn:SetPoint("RIGHT", minimalBtn, "LEFT", -4, 0)
+    local defBtn = makeButton(hdr, "DEFAULTS", 58, 18, breakerDefaults_OnClick)
+    defBtn:SetPoint("RIGHT", minimalBtn, "LEFT", -4, 0)
+    defBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+    defBtn:HookScript("OnEnter", breakerDefaults_OnEnter)
+    defBtn:HookScript("OnLeave", hideTooltip)
+
+    local allOnBtn = makeButton(hdr, "ALL ON", 46, 18, breakerAllOn_OnClick)
+    allOnBtn:SetPoint("RIGHT", defBtn, "LEFT", -4, 0)
     allOnBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
     allOnBtn:HookScript("OnEnter", breakerAllOn_OnEnter)
     allOnBtn:HookScript("OnLeave", hideTooltip)
@@ -2417,7 +2603,7 @@ local function buildBreakerPanel()
     sf:SetPoint("BOTTOMRIGHT", -30, 26)
     if sf.SetClipsChildren then sf:SetClipsChildren(true) end
     local content = CreateFrame("Frame", nil, sf)
-    content:SetSize(410, 1)
+    content:SetSize(440, 1)
     sf:SetScrollChild(content)
 
     f._rows = {}
@@ -2490,8 +2676,14 @@ local function buildBreakerPanel()
     foot:SetTextColor(COLORS.muted[1], COLORS.muted[2], COLORS.muted[3], 1)
     foot:SetText("Flips apply instantly and persist across /reload.")
 
+    local resetPosBtn = makeButton(f, "RESET POS", 66, 18, breakerResetPos_OnClick)
+    resetPosBtn:SetPoint("BOTTOMRIGHT", -10, 5)
+    resetPosBtn._label:SetFont(STANDARD_TEXT_FONT, 8, "")
+    resetPosBtn:HookScript("OnEnter", breakerResetPos_OnEnter)
+    resetPosBtn:HookScript("OnLeave", hideTooltip)
+
     local count = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    count:SetPoint("BOTTOMRIGHT", -12, 9)
+    count:SetPoint("RIGHT", resetPosBtn, "LEFT", -10, 0)
     count:SetFont(STANDARD_TEXT_FONT, 9, "OUTLINE")
     f._count = count
 
@@ -2542,6 +2734,64 @@ local function ensureUITicker()
 end
 
 -- =========================================================================
+-- NATIVE BLIZZARD OPTIONS -> ADDONS PANEL (Esc -> Options -> AddOns)
+-- =========================================================================
+local optionsRegistered = false
+local function registerBlizzardOptions()
+    if optionsRegistered then return end
+    optionsRegistered = true
+    local panel = CreateFrame("Frame", "ChronometryOptionsPanel")
+    panel.name = "Chronometry"
+
+    local title = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 16, -16)
+    title:SetText("Chronometry  |cff64748bv" .. tostring(CD.VERSION) .. "|r")
+
+    local desc = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    desc:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    desc:SetWidth(540)
+    desc:SetJustifyH("LEFT")
+    desc:SetText("Classic wayfinding, Direct vs. Hearthstone router, self-calibrating Flight & Boat timers, cross-alt FP matrix, and XP/hr tempo tracker for WoW: Forever.")
+
+    local openBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    openBtn:SetSize(160, 26)
+    openBtn:SetPoint("TOPLEFT", desc, "BOTTOMLEFT", 0, -18)
+    openBtn:SetText("Open Chronometry")
+    openBtn:SetScript("OnClick", function()
+        if UI.Toggle then UI.Toggle() end
+    end)
+
+    local brkBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    brkBtn:SetSize(170, 26)
+    brkBtn:SetPoint("LEFT", openBtn, "RIGHT", 10, 0)
+    brkBtn:SetText("Open Breaker Panel")
+    brkBtn:SetScript("OnClick", function()
+        if UI.OpenBreakerPanel then UI.OpenBreakerPanel() end
+    end)
+
+    local rstBtn = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    rstBtn:SetSize(170, 26)
+    rstBtn:SetPoint("LEFT", brkBtn, "RIGHT", 10, 0)
+    rstBtn:SetText("Reset HUD Positions")
+    rstBtn:SetScript("OnClick", function()
+        if Core.ResetPositions then Core.ResetPositions() end
+    end)
+
+    local cmds = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    cmds:SetPoint("TOPLEFT", openBtn, "BOTTOMLEFT", 0, -18)
+    cmds:SetWidth(540)
+    cmds:SetJustifyH("LEFT")
+    cmds:SetText("|cff34d399Slash Commands:|r  /chron (window)  ·  /chron breakers (settings)  ·  /chron fps all  ·  /chron heat  ·  /chron reset")
+
+    if Settings and Settings.RegisterCanvasLayoutCategory and Settings.RegisterAddOnCategory then
+        local ok, cat = pcall(Settings.RegisterCanvasLayoutCategory, panel, panel.name)
+        if ok and cat then pcall(Settings.RegisterAddOnCategory, cat) end
+    elseif InterfaceOptions_AddCategory then
+        pcall(InterfaceOptions_AddCategory, panel)
+    end
+end
+
+-- =========================================================================
 -- EVENT SUBSCRIPTIONS
 -- =========================================================================
 CD.Subscribe(function(event, payload)
@@ -2550,6 +2800,7 @@ CD.Subscribe(function(event, payload)
         refreshWidget()
         refreshDockPill()
         ensureUITicker()
+        registerBlizzardOptions()
     elseif event == "MINIMAP_TOGGLE" then
         ensureMinimapButton()
         refreshBreakerPanel()

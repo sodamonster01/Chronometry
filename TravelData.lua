@@ -1123,9 +1123,47 @@ local function summarizeRouteSteps(steps)
     return table.concat(parts, " > ")
 end
 
+local function getCurrentFarmBaseline()
+    local br = _G.AzerothMeteorologyBridge
+    if not Core.IsBreakerOn("bridgeAzMet") or type(br) ~= "table" or type(br.GetZoneHeatMap) ~= "function" then
+        return nil, "AM current-cell data unavailable"
+    end
+    if not C_Map or not C_Map.GetBestMapForUnit or not C_Map.GetPlayerMapPosition then
+        return nil, "current position unavailable"
+    end
+    local mapID = Core.SafeCall(C_Map.GetBestMapForUnit, "player")
+    if not mapID then return nil, "current map unavailable" end
+    local pos = Core.SafeCall(C_Map.GetPlayerMapPosition, mapID, "player")
+    local x, y = pos and tonumber(pos.x), pos and tonumber(pos.y)
+    if not x or not y or x ~= x or y ~= y or x < 0 or x > 1 or y < 0 or y > 1 then
+        return nil, "current position unavailable"
+    end
+    -- AM's farm heat bridge uses a 20x20 grid, indexed from zero.
+    local gx, gy = math.min(19, math.floor(x * 20)), math.min(19, math.floor(y * 20))
+    local ok, cells = pcall(br.GetZoneHeatMap, mapID)
+    if not ok or type(cells) ~= "table" then return nil, "AM current-cell data unavailable" end
+    for _, cell in ipairs(cells) do
+        if type(cell) == "table" and tonumber(cell.gx) == gx and tonumber(cell.gy) == gy then
+            local cx, cy = tonumber(cell.cx), tonumber(cell.cy)
+            if not cx or not cy or math.abs(cx - (gx + 0.5) / 20) > 0.00001
+                or math.abs(cy - (gy + 0.5) / 20) > 0.00001 then
+                return nil, "AM grid layout unsupported"
+            end
+            local rate, kills, seconds = tonumber(cell.dampedCopperPerHr), tonumber(cell.kills), tonumber(cell.activeSec)
+            if rate and rate > 0 and rate < math.huge and kills and kills >= 3 and seconds and seconds > 0 then
+                return { rate = rate, kills = kills, activeSec = seconds, lastSeen = tonumber(cell.lastSeen) }
+            end
+            return nil, "current cell needs 3+ kills and a valued sample"
+        end
+    end
+    return nil, "no AM sample in current cell"
+end
+
 -- Pairs each AzMet live hotspot (best cell per zone) with travel ETA, short route summary & Vigilance danger
 function Travel.GetRoutableFarmHotspots(limit)
     local spots = Core.GetAMFarmHotspots(tonumber(limit) or 5)
+    local baseline, baselineReason
+    if #spots > 0 then baseline, baselineReason = getCurrentFarmBaseline() end
     local out = {}
     for _, h in ipairs(spots) do
         local zoneName = getMapDisplayName(h.mapID) or ((type(h.zone) == "string" and h.zone ~= "") and h.zone) or ("Map #" .. tostring(h.mapID))
@@ -1138,11 +1176,31 @@ function Travel.GetRoutableFarmHotspots(limit)
                 travelSec, viaHearth, steps = r.hearthSec, true, r.hearthSteps
             elseif r.directSec then
                 travelSec, steps = r.directSec, r.directSteps
-            elseif r.hearthSec then
+            elseif r.hearthSec and r.hearthReady then
                 travelSec, viaHearth, steps = r.hearthSec, true, r.hearthSteps
             end
         end
 
+        local rate = tonumber(h.dampedCopperPerHr)
+        local breakEvenSec, breakEvenReason
+        if not travelSec or travelSec < 0 or travelSec >= math.huge then
+            breakEvenReason = "no available route"
+        elseif not baseline then
+            breakEvenReason = baselineReason
+        elseif not rate or rate <= 0 or rate >= math.huge then
+            breakEvenReason = "destination value unavailable"
+        elseif rate <= baseline.rate then
+            breakEvenReason = "destination not higher than here"
+        else
+            breakEvenSec = travelSec * (baseline.rate / (rate - baseline.rate))
+            if breakEvenSec ~= breakEvenSec or breakEvenSec > 3153600000 then
+                breakEvenSec, breakEvenReason = nil, "estimate exceeds 100 years"
+            end
+        end
+        local danger = r and r.danger or nil
+        if r and viaHearth and not r.recommendHearth then
+            danger = Travel.EvaluatePathDanger(steps, zoneName)
+        end
         table.insert(out, {
             mapID = h.mapID,
             cx = h.cx,
@@ -1156,13 +1214,17 @@ function Travel.GetRoutableFarmHotspots(limit)
             kills = tonumber(h.kills) or 0,
             activeSec = tonumber(h.activeSec) or 0,
             confidence = tonumber(h.confidence) or 0,
+            lastSeen = tonumber(h.lastSeen),
             topMobs = (type(h.topMobs) == "table") and h.topMobs or {},
             travelSec = travelSec,
+            farmBaseline = baseline,
+            farmBreakEvenSec = breakEvenSec,
+            farmBreakEvenReason = breakEvenReason,
             viaHearth = viaHearth,
             sameZone = r and r.sameZone or false,
             routeSummary = summarizeRouteSteps(steps),
-            missingFPs = (r and not viaHearth and r.directMissing) or (r and r.hearthMissing) or {},
-            danger = r and r.danger or nil,
+            missingFPs = (r and (viaHearth and r.hearthMissing or r.directMissing)) or {},
+            danger = danger,
         })
     end
     return out
@@ -1220,7 +1282,7 @@ function Travel.PrintFarmHotspots(limit)
         print("|cff34d399[Chronometry]|r No AzMet farm hotspots yet — kill & loot 3+ mobs in one open-world spot and they'll appear here.")
         return
     end
-    print("|cff34d399[Chronometry Farm Hotspots — travel from " .. Core.GetCurrentZone() .. "]|r  |cff94a3b8(live AH s/hr)|r")
+    print("|cff34d399[Chronometry Farm Hotspots — travel from " .. Core.GetCurrentZone() .. "]|r  |cff94a3b8(estimated farm value/hr)|r")
     for i, e in ipairs(list) do
         local eta
         if e.travelSec then
@@ -1238,6 +1300,11 @@ function Travel.PrintFarmHotspots(limit)
             e.kills, math.floor(e.confidence * 100 + 0.5), eta, dTag))
         if e.routeSummary ~= "" then
             print("     |cff94a3b8" .. e.routeSummary .. "|r")
+        end
+        if e.farmBreakEvenSec then
+            print("     Est. break-even vs current AM cell: ~" .. Core.FormatDuration(e.farmBreakEvenSec, true) .. " farming (one-way; return and fees excluded).")
+        else
+            print("     Break-even unavailable: " .. (e.farmBreakEvenReason or "insufficient data") .. ".")
         end
     end
 end

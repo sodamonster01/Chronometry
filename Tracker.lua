@@ -574,6 +574,7 @@ local function onOneSecondTick()
 
     -- Tempo & Session Tracking breaker OFF: no Active/Transit/Town, zone-time or level-time accumulation
     if not Core.IsBreakerOn("trackTempo") then return end
+    if CD.Questing then CD.Questing.Tick() end
 
     -- Classify this second into ACTIVE / TRANSIT / TOWN
     local inCombat = (Core.SafeCall(UnitAffectingCombat, "player") == true)

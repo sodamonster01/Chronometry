@@ -286,3 +286,59 @@ local toggled = false
 CD.ZoneHeat.Toggle = function() toggled = true end
 main._zoneMapBtn.scripts.OnClick()
 assert(toggled)
+
+CD.Core.FormatGold = function(value) return tostring(value) .. "c" end
+CD.Core.FormatAgo = function(value) return tostring(value) .. " ago" end
+CD.Travel.GetRoutableFarmHotspots = function()
+    return {
+        { zone = "Durotar", cx = 0.2, cy = 0.3, dampedCopperPerHr = 2000, rawCopperPerHr = 2000,
+          confidence = 1, kills = 10, activeSec = 600, killsPerHr = 60, topMobs = {}, travelSec = 600,
+          routeSummary = "", lastSeen = 100, farmBaseline = { rate = 1000, kills = 5, activeSec = 250, lastSeen = 90 },
+          farmBreakEvenSec = 600 },
+        { zone = "Elwynn", cx = 0.4, cy = 0.5, dampedCopperPerHr = 500, rawCopperPerHr = 500,
+          confidence = 1, kills = 5, activeSec = 250, killsPerHr = 60, topMobs = {},
+          routeSummary = "", farmBreakEvenReason = "no AM sample in current cell" },
+    }
+end
+main._pComp._btnHot.scripts.OnClick()
+local modal
+for _, frame in ipairs(frames) do
+    if frame.name == "ChronometryFarmHotspots" then modal = frame end
+end
+assert(modal and modal.shown and #modal._rows == 2)
+assert(modal._rows[1]._breakEven.text:find("600s farming", 1, true))
+assert(modal._rows[2]._breakEven.text:find("no AM sample in current cell", 1, true))
+local tooltip = {}
+GameTooltip = {
+    SetOwner = function() end,
+    AddLine = function(_, text) tooltip[#tooltip + 1] = text end,
+    AddDoubleLine = function(_, label, value) tooltip[#tooltip + 1] = label .. " " .. value end,
+    Show = function() end,
+}
+modal._rows[1].scripts.OnEnter(modal._rows[1])
+assert(table.concat(tooltip, "\n"):find("Last recorded kill: 100 ago", 1, true))
+assert(table.concat(tooltip, "\n"):find("Current cell sample: 5 kills", 1, true))
+assert(table.concat(tooltip, "\n"):find("Return travel and fees excluded", 1, true))
+
+CD.Questing = {
+    IsEventAvailable = function() return true end,
+    GetTitle = function() return "Test quest" end,
+    GetData = function()
+        return { top = { id = 42, xp = 250 }, zones = {
+            Durotar = { seconds = 1800, xp = 300, unknownXP = 50, levels = { [10] = { xp = 250, maxXP = 1000 } } },
+        } }
+    end,
+}
+CD.UI.OpenTab("QUESTING")
+assert(main._pQuest.shown and not main._pChron.shown)
+assert(main._pQuest._top.text:find("Test quest", 1, true))
+assert(main._pQuest._rows[1]._top.text:find("600 XP/hr", 1, true))
+assert(main._pQuest._rows[1]._detail.text:find("25.0%", 1, true))
+assert(main._pQuest._rows[1]._detail.text:find("Level unknown: 50 XP", 1, true))
+CD.QuestNPCs = { GetCount = function() return 7 end, EventsAvailable = function() return true end }
+CD.UI.OpenTab("CHRONICLE")
+assert(main._pChron._npcInfo.text:find("quest windows opened: 7", 1, true))
+assert(main._pChron._npcInfo.text:find("This character", 1, true))
+CD.QuestNPCs.EventsAvailable = function() return false end
+CD.UI.Refresh()
+assert(main._pChron._npcInfo.text:find("event or identity API unavailable", 1, true))
